@@ -1,0 +1,159 @@
+/// Main app widget with theme controller integration.
+library;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:path_provider/path_provider.dart';
+
+import 'theme/theme_barrel.dart';
+import 'shell/shell_barrel.dart';
+import 'data/data_barrel.dart';
+import 'features/home/home_barrel.dart';
+import 'features/search/search_barrel.dart';
+import 'features/library/library_barrel.dart';
+import 'player/mini_player.dart';
+
+/// The root app widget.
+class YtmApp extends StatefulWidget {
+  const YtmApp({super.key});
+
+  @override
+  State<YtmApp> createState() => _YtmAppState();
+}
+
+class _YtmAppState extends State<YtmApp> {
+  final ThemeController _themeController = ThemeController.instance;
+  AppDestination _currentDestination = AppDestination.home;
+  String? _engineError;
+  bool _engineReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeTheme();
+    _initializeEngine();
+  }
+
+  Future<void> _initializeTheme() async {
+    await _themeController.initialize();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  bool _engineInitializing = false;
+
+  Future<void> _initializeEngine() async {
+    if (_engineInitializing) return; // guard against double call
+    _engineInitializing = true;
+
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final result = await YtmApiClient.instance.init(
+        dataDir: directory.path, hl: 'en', gl: 'US',
+      );
+      if (result is Err) throw StateError('Engine initialization failed');
+      await AuthController.instance.initialize();
+      if (mounted) setState(() => _engineReady = true);
+    } catch (_) {
+      if (mounted) setState(() => _engineError = 'Could not start the music engine.');
+    } finally {
+      _engineInitializing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _themeController,
+      builder: (context, child) {
+        return MaterialApp(
+          title: 'ytm-rs',
+          debugShowCheckedModeBanner: false,
+          theme: createAppTheme(_themeController),
+          darkTheme: createAppTheme(_themeController),
+          themeMode: _themeModeFromBrightness(_themeController.brightnessMode),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [
+            Locale('en', 'US'),
+          ],
+          home: _themeController.initialized && _engineReady
+              ? _buildAppShell()
+              : _buildLoadingScreen(),
+        );
+      },
+    );
+  }
+
+  ThemeMode _themeModeFromBrightness(BrightnessMode mode) {
+    switch (mode) {
+      case BrightnessMode.light:
+        return ThemeMode.light;
+      case BrightnessMode.dark:
+        return ThemeMode.dark;
+      case BrightnessMode.system:
+        return ThemeMode.system;
+    }
+  }
+
+  Widget _buildLoadingScreen() {
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_engineError == null) const CircularProgressIndicator(),
+            const SizedBox(height: SpacingTokens.lg),
+            Text(
+              _engineError ?? 'Loading ytm-rs...',
+              style: TypographyTokens.bodyLarge,
+            ),
+            if (_engineError != null) ...[
+              const SizedBox(height: SpacingTokens.lg),
+              FilledButton(
+                onPressed: () {
+                  setState(() => _engineError = null);
+                  _initializeEngine();
+                },
+                child: const Text('Retry'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppShell() {
+    return AppShell(
+      currentDestination: _currentDestination,
+      onDestinationSelected: (destination) {
+        setState(() {
+          _currentDestination = destination;
+        });
+      },
+      miniPlayer: _buildMiniPlayer(),
+      child: _buildDestinationScreen(_currentDestination),
+    );
+  }
+
+  Widget _buildDestinationScreen(AppDestination destination) {
+    switch (destination) {
+      case AppDestination.home:
+        return const HomeScreen();
+      case AppDestination.search:
+        return const SearchScreen();
+      case AppDestination.library:
+        return const LibraryScreen();
+    }
+  }
+
+  Widget? _buildMiniPlayer() {
+    return const MiniPlayer();
+  }
+}

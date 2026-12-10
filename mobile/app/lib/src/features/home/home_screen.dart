@@ -1,0 +1,639 @@
+/// Home screen with chips, shelves, pull-to-refresh, and pagination.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../audio/audio_handler.dart';
+import '../../data/data_barrel.dart';
+import '../../features/collection/collection_barrel.dart';
+import '../../player/player_barrel.dart';
+import '../../theme/theme_barrel.dart';
+import 'home_controller.dart';
+
+/// Home screen widget.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final HomeController _controller;
+  late bool _wasSignedIn;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = HomeController();
+    _wasSignedIn = AuthController.instance.signedIn;
+    AuthController.instance.addListener(_onAuthChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _controller.load();
+    });
+  }
+
+  void _onAuthChanged() {
+    final signedIn = AuthController.instance.signedIn;
+    if (signedIn == _wasSignedIn) return;
+    _wasSignedIn = signedIn;
+    // The personal feed replaces the anonymous one after sign-in/out.
+    _controller.refresh();
+  }
+
+  @override
+  void dispose() {
+    AuthController.instance.removeListener(_onAuthChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return RefreshIndicator(
+            onRefresh: () => _controller.refresh(),
+            child: CustomScrollView(
+              slivers: [
+                // Mood chips
+                if (_controller.hasData && _controller.homePage!.chips.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _buildChipsSection(_controller),
+                  ),
+
+                // Shelves
+                if (_controller.loading && !_controller.hasData)
+                  const SliverFillRemaining(
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_controller.error != null)
+                  SliverFillRemaining(
+                    child: _buildErrorState(_controller),
+                  )
+                else if (_controller.hasData)
+                  SliverList.separated(
+                    itemCount: _controller.homePage!.shelves.length +
+                        (_controller.hasMore ? 1 : 0),
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: SpacingTokens.lg),
+                    itemBuilder: (context, index) {
+                      final shelves = _controller.homePage!.shelves;
+                      if (index < shelves.length) {
+                        return _buildShelf(shelves[index]);
+                      }
+                      // Load more trigger
+                      if (_controller.hasMore && !_controller.loadingMore) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          _controller.loadMore();
+                        });
+                      }
+                      return _controller.loadingMore
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(SpacingTokens.lg),
+                                child: CircularProgressIndicator(),
+                              ),
+                            )
+                          : const SizedBox.shrink();
+                    },
+                  )
+                else
+                  const SliverFillRemaining(
+                    child: Center(child: Text('No content')),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildChipsSection(HomeController controller) {
+    final chips = controller.homePage!.chips;
+    return SizedBox(
+      height: 56,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+        itemCount: chips.length,
+        separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.sm),
+        itemBuilder: (context, index) {
+          final chip = chips[index];
+          return FilterChip(
+            label: Text(chip.title),
+            selected: chip.selected,
+            onSelected: (_) {
+              // Navigate to mood page
+              if (chip.params != null) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => MoodScreen(params: chip.params!, title: chip.title),
+                  ),
+                );
+              } else {
+                controller.load();
+              }
+            },
+            showCheckmark: false,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildShelf(Shelf shelf) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Shelf header
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      shelf.title,
+                      style: TypographyTokens.titleLarge,
+                    ),
+                    if (shelf.strapline != null)
+                      Text(
+                        shelf.strapline!,
+                        style: TypographyTokens.bodySmall.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: SpacingTokens.sm),
+        // Shelf content
+        if (shelf.isSongRows)
+          _buildSongRowsShelf(shelf)
+        else
+          _buildCardsShelf(shelf),
+      ],
+    );
+  }
+
+  Widget _buildSongRowsShelf(Shelf shelf) {
+    final tracks = shelf.tracks;
+    if (tracks.isEmpty) return const SizedBox.shrink();
+
+    final rows = shelf.kind.rows ?? 4;
+
+    return SizedBox(
+      height: rows * 72.0 + (rows - 1) * SpacingTokens.xs,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+        itemCount: tracks.length,
+        separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
+        itemBuilder: (context, index) {
+          final track = tracks[index];
+          return TrackCard(track: track, width: 160);
+        },
+      ),
+    );
+  }
+
+  Widget _buildCardsShelf(Shelf shelf) {
+    final cards = shelf.cards;
+    if (cards.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 220,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+        itemCount: cards.length,
+        separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
+        itemBuilder: (context, index) {
+          final card = cards[index];
+          return CardItemWidget(card: card);
+        },
+      ),
+    );
+  }
+
+  Widget _buildErrorState(HomeController controller) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(SpacingTokens.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 64,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            const SizedBox(height: SpacingTokens.md),
+            Text(
+              'Failed to load home',
+              style: TypographyTokens.titleMedium,
+            ),
+            const SizedBox(height: SpacingTokens.xs),
+            Text(
+              controller.error ?? 'Unknown error',
+              style: TypographyTokens.bodyMedium.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: SpacingTokens.lg),
+            FilledButton(
+              onPressed: () => controller.load(),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact track card for song rows.
+class TrackCard extends StatelessWidget {
+  const TrackCard({super.key, required this.track, required this.width});
+
+  final Track track;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        onTap: () => _playTrack(context),
+        borderRadius: BorderRadius.circular(RadiusTokens.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(RadiusTokens.sm),
+                child: track.thumbnailUrl != null
+                    ? Image.network(
+                        track.thumbnailUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          child: Icon(
+                            Icons.music_note,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    : Container(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        child: Icon(
+                          Icons.music_note,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: SpacingTokens.xs),
+            Text(
+              track.title,
+              style: TypographyTokens.bodySmall.copyWith(fontWeight: FontWeight.w500),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              track.artistLine,
+              style: TypographyTokens.labelSmall.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _playTrack(BuildContext context) async {
+    final api = YtmApiClient.instance;
+    final result = await api.song(track.id, auth: false);
+    if (result is! Ok || result.data == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load track: ${result.error ?? "Unknown error"}')),
+        );
+      }
+      return;
+    }
+    final fullTrack = result.data!;
+    try {
+      await playerController.playTrack(fullTrack);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Playback failed: $error')),
+        );
+      }
+      return;
+    }
+    if (context.mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
+      );
+    }
+  }
+}
+
+/// Card item widget for shelves.
+class CardItemWidget extends StatelessWidget {
+  const CardItemWidget({super.key, required this.card});
+
+  final CardItem card;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 160,
+      child: InkWell(
+        onTap: () => _handleCardTap(context),
+        borderRadius: BorderRadius.circular(
+          card.round ? RadiusTokens.full : RadiusTokens.sm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: card.round ? 1 : 16 / 9,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  card.round ? RadiusTokens.full : RadiusTokens.sm,
+                ),
+                child: card.thumbnailUrl != null
+                    ? Image.network(
+                        card.thumbnailUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          child: Icon(
+                            _iconForTarget(card.target),
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    : Container(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        child: Icon(
+                          _iconForTarget(card.target),
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: SpacingTokens.xs),
+            Text(
+              card.title,
+              style: TypographyTokens.bodySmall.copyWith(fontWeight: FontWeight.w500),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (card.subtitle.isNotEmpty)
+              Text(
+                card.subtitle,
+                style: TypographyTokens.labelSmall.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleCardTap(BuildContext context) async {
+    final target = card.target;
+    final id = target.id;
+    switch (target.type) {
+      case TargetType.song:
+        // Song cards carry a full Track; only some carry a bare video id.
+        final track = target.track;
+        if (track != null) {
+          try {
+            await playerController.playTrack(track);
+          } catch (error) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Playback failed: $error')),
+              );
+            }
+          }
+        } else if (id != null) {
+          await _playSong(context, id);
+        }
+      case TargetType.album:
+        if (id != null && context.mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => CollectionScreen(id: id, type: CollectionType.album)),
+          );
+        }
+      case TargetType.playlist:
+        if (id != null && context.mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => CollectionScreen(id: id, type: CollectionType.playlist)),
+          );
+        }
+      case TargetType.artist:
+        if (id != null && context.mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => CollectionScreen(id: id, type: CollectionType.artist)),
+          );
+        }
+    }
+  }
+
+  Future<void> _playSong(BuildContext context, String videoId) async {
+    final api = YtmApiClient.instance;
+    final result = await api.song(videoId, auth: false);
+    if (result is! Ok || result.data == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load track: ${result.error ?? "Unknown error"}')),
+        );
+      }
+      return;
+    }
+    final track = result.data!;
+    try {
+      await playerController.playTrack(track);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Playback failed: $error')),
+        );
+      }
+      return;
+    }
+    if (context.mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
+      );
+    }
+  }
+
+  IconData _iconForTarget(CardTarget target) {
+    return switch (target.type) {
+      TargetType.song => Icons.music_note,
+      TargetType.album => Icons.album,
+      TargetType.playlist => Icons.queue_music,
+      TargetType.artist => Icons.person,
+    };
+  }
+}
+
+/// Mood/genre screen.
+class MoodScreen extends StatelessWidget {
+  const MoodScreen({super.key, required this.params, required this.title});
+
+  final String params;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: _MoodScreenBody(params: params),
+    );
+  }
+}
+
+class _MoodScreenBody extends StatefulWidget {
+  const _MoodScreenBody({required this.params});
+
+  final String params;
+
+  @override
+  State<_MoodScreenBody> createState() => _MoodScreenBodyState();
+}
+
+class _MoodScreenBodyState extends State<_MoodScreenBody> {
+  late final YtmApiClient _api = YtmApiClient.instance;
+  MoodPage? _page;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await _api.mood(widget.params);
+      switch (result) {
+        case Ok(value: final page):
+          setState(() {
+            _page = page;
+            _loading = false;
+          });
+        case Err(error: final e):
+          setState(() {
+            _error = e;
+            _loading = false;
+          });
+      }
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Failed to load: $_error'),
+            const SizedBox(height: SpacingTokens.md),
+            FilledButton(onPressed: _load, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (_page == null) {
+      return const Center(child: Text('No content'));
+    }
+
+    return CustomScrollView(
+      slivers: [
+        SliverList.separated(
+          itemCount: _page!.shelves.length,
+          separatorBuilder: (_, _) => const SizedBox(height: SpacingTokens.lg),
+          itemBuilder: (context, index) {
+            final shelf = _page!.shelves[index];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+                  child: Text(shelf.title, style: TypographyTokens.titleLarge),
+                ),
+                const SizedBox(height: SpacingTokens.sm),
+                if (shelf.isSongRows)
+                  SizedBox(
+                    height: 220,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+                      itemCount: shelf.tracks.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
+                      itemBuilder: (context, index) {
+                        final track = shelf.tracks[index];
+                        return TrackCard(track: track, width: 160);
+                      },
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 220,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+                      itemCount: shelf.cards.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
+                      itemBuilder: (context, index) {
+                        final card = shelf.cards[index];
+                        return CardItemWidget(card: card);
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}

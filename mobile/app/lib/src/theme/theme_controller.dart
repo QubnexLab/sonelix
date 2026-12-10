@@ -1,0 +1,167 @@
+/// Theme controller for managing the active theme and brightness mode.
+library;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'palettes.dart';
+
+/// Keys for shared preferences storage.
+const String _kThemeNameKey = 'theme_name';
+const String _kBrightnessKey = 'brightness_mode';
+
+/// Brightness mode preference.
+enum BrightnessMode {
+  system,
+  light,
+  dark,
+}
+
+/// Controller for the app's theme state.
+///
+/// Manages:
+/// - Selected theme palette (one of [kAllPalettes])
+/// - Brightness mode (system/light/dark)
+/// - Persistence via [SharedPreferences]
+class ThemeController extends ChangeNotifier {
+  ThemeController._();
+
+  static final ThemeController _instance = ThemeController._();
+
+  /// Singleton instance.
+  static ThemeController get instance => _instance;
+
+  ThemePalette _palette = kYtmRsPalette;
+  BrightnessMode _brightnessMode = BrightnessMode.system;
+  bool _initialized = false;
+
+  /// Current theme palette.
+  ThemePalette get palette => _palette;
+
+  /// Current brightness mode.
+  BrightnessMode get brightnessMode => _brightnessMode;
+
+  /// Whether the controller has been initialized.
+  bool get initialized => _initialized;
+
+  /// Current effective brightness (resolved against system).
+  Brightness get effectiveBrightness {
+    switch (_brightnessMode) {
+      case BrightnessMode.light:
+        return Brightness.light;
+      case BrightnessMode.dark:
+        return Brightness.dark;
+      case BrightnessMode.system:
+        return WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    }
+  }
+
+  /// Current light [ColorScheme].
+  ColorScheme get lightScheme => _palette.lightScheme();
+
+  /// Current dark [ColorScheme].
+  ColorScheme get darkScheme => _palette.darkScheme();
+
+  /// Current effective [ColorScheme].
+  ColorScheme get effectiveScheme =>
+      effectiveBrightness == Brightness.light ? lightScheme : darkScheme;
+
+  /// Initialize the controller from stored preferences.
+  Future<void> initialize() async {
+    if (_initialized) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final themeName = prefs.getString(_kThemeNameKey);
+    final brightnessIndex = prefs.getInt(_kBrightnessKey);
+
+    if (themeName != null) {
+      final palette = getPaletteByName(themeName);
+      if (palette != null) {
+        _palette = palette;
+      }
+    }
+
+    if (brightnessIndex != null &&
+        brightnessIndex >= 0 &&
+        brightnessIndex < BrightnessMode.values.length) {
+      _brightnessMode = BrightnessMode.values[brightnessIndex];
+    }
+
+    _initialized = true;
+    notifyListeners();
+  }
+
+  /// Set the theme palette by name.
+  Future<void> setTheme(String name) async {
+    final palette = getPaletteByName(name);
+    if (palette == null) return;
+
+    _palette = palette;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kThemeNameKey, name);
+    notifyListeners();
+  }
+
+  /// Set the theme palette directly.
+  Future<void> setPalette(ThemePalette palette) async {
+    _palette = palette;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kThemeNameKey, palette.name);
+    notifyListeners();
+  }
+
+  /// Set the brightness mode.
+  Future<void> setBrightnessMode(BrightnessMode mode) async {
+    _brightnessMode = mode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kBrightnessKey, mode.index);
+    notifyListeners();
+  }
+
+  /// Toggle between light and dark (skips system).
+  Future<void> toggleBrightness() async {
+    // System mode follows the OS, so toggle away from what is actually shown
+    // instead of always landing on dark.
+    final target = effectiveBrightness == Brightness.dark
+        ? BrightnessMode.light
+        : BrightnessMode.dark;
+    await setBrightnessMode(target);
+  }
+
+  /// Get all available theme names.
+  List<String> get availableThemeNames =>
+      kAllPalettes.map((p) => p.name).toList();
+
+  /// Get the current theme's name.
+  String get currentThemeName => _palette.name;
+
+  /// Get the current brightness mode as a user-facing string.
+  String get brightnessModeLabel {
+    switch (_brightnessMode) {
+      case BrightnessMode.system:
+        return 'System';
+      case BrightnessMode.light:
+        return 'Light';
+      case BrightnessMode.dark:
+        return 'Dark';
+    }
+  }
+}
+
+/// Extension on [BuildContext] for easy access to theme controller.
+extension ThemeControllerContext on BuildContext {
+  /// The app's theme controller.
+  ThemeController get themeController => ThemeController.instance;
+
+  /// Current effective color scheme.
+  ColorScheme get colorScheme => themeController.effectiveScheme;
+
+  /// Current theme palette.
+  ThemePalette get themePalette => themeController.palette;
+
+  /// Whether the current theme is dark.
+  bool get isDark => effectiveBrightness == Brightness.dark;
+
+  /// Current effective brightness.
+  Brightness get effectiveBrightness => themeController.effectiveBrightness;
+}

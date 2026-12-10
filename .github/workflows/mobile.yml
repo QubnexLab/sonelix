@@ -1,0 +1,151 @@
+name: Mobile
+
+on:
+  push:
+    branches: [main, mobile/flutter-port]
+    paths:
+      - 'mobile/**'
+      - 'src/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'src/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: Android APK / AAB
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Rust Android targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Build Rust FFI (arm64-v8a + x86_64)
+        # Uses the NDK clang driver as the linker; ANDROID_NDK_HOME is provided
+        # by the runner image. Installs the libraries into app jniLibs.
+        run: ./build-android.ps1
+        working-directory: mobile/ffi
+
+      - name: Flutter dependencies
+        run: flutter pub get
+        working-directory: mobile/app
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+        working-directory: mobile/app
+
+      - name: Flutter tests
+        run: flutter test --no-pub
+        working-directory: mobile/app
+
+      - name: Build APK and AAB
+        # No key.properties is committed, so CI artifacts are debug-signed.
+        # Release signing stays local (keystore outside the repository).
+        run: |
+          flutter build apk --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          flutter build appbundle --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+        working-directory: mobile/app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-aab
+          path: |
+            mobile/app/build/app/outputs/flutter-apk/app-release.apk
+            mobile/app/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  ios:
+    name: iOS (macOS)
+    runs-on: macos-15
+    env:
+      SIGN_IPA: ${{ github.event_name == 'workflow_dispatch' && secrets.IOS_CERTIFICATE_BASE64 != '' && secrets.IOS_CERTIFICATE_PASSWORD != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' && secrets.APPLE_TEAM_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          architecture: arm64
+          cache: true
+
+      - name: Install Rust iOS targets
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - name: Build Rust FFI XCFramework
+        run: bash ./build-ios.sh
+        working-directory: mobile/ffi
+
+      - name: Flutter dependencies
+        run: flutter pub get
+        working-directory: mobile/app
+
+      - name: Build and launch on an iPhone simulator
+        run: |
+          set -euo pipefail
+          flutter build ios --simulator --debug
+          udid=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$udid" -b
+          app=build/ios/iphonesimulator/Runner.app
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch "$udid" "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
+          xcrun simctl io "$udid" screenshot build/ios/simulator-launch.png
+        working-directory: mobile/app
+
+      - name: Import signing assets (optional)
+        if: env.SIGN_IPA == 'true'
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          CERT_PATH="$RUNNER_TEMP/cert.p12"
+          PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          echo "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          security create-keychain -p ci "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p ci "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k ci "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+
+      - name: Build signed IPA (optional)
+        if: env.SIGN_IPA == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          /usr/libexec/PlistBuddy -c 'Add :method string app-store-connect' ios/ExportOptions.plist
+          /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" ios/ExportOptions.plist
+          flutter build ipa --release --export-options-plist=ios/ExportOptions.plist
+        working-directory: mobile/app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-runner-app
+          path: |
+            mobile/app/build/ios/iphonesimulator/Runner.app
+            mobile/app/build/ios/simulator-launch.png
+            mobile/app/build/ios/ipa/*.ipa
+          if-no-files-found: warn

@@ -10,6 +10,7 @@ class MediaItem {
   final String? album;
   final Duration? duration;
   final Uri? artUri;
+  final Uri? localFile;
   final Map<String, dynamic> extras;
 
   const MediaItem({
@@ -19,6 +20,7 @@ class MediaItem {
     this.album,
     this.duration,
     this.artUri,
+    this.localFile,
     this.extras = const {},
   });
 
@@ -29,6 +31,11 @@ class MediaItem {
 
   @override
   int get hashCode => id.hashCode;
+
+  factory MediaItem.fromLocalFile(String path, String name) {
+    final uri = Uri.file(path);
+    return MediaItem(id: uri.toString(), title: name, localFile: uri);
+  }
 
   /// Build a MediaItem from a Track model.
   factory MediaItem.fromTrack(Track track) {

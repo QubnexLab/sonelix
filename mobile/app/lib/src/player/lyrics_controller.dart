@@ -33,7 +33,9 @@ class LyricsController {
   Future<LyricsDto?> forTrack(MediaItem item) {
     if (_future == null || _trackId != item.id) {
       _trackId = item.id;
-      _future = _fetcher(item).then((result) => result.data);
+      _future = item.localFile == null
+          ? _fetcher(item).then((result) => result.data)
+          : Future<LyricsDto?>.value(null);
     }
     return _future!;
   }

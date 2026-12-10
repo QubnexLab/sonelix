@@ -97,6 +97,12 @@ flutter build ios --simulator --debug
 
 ## Playback and background behavior
 
+In the guest Library, **Open local audio** selects one or more audio files
+through the system document picker (`file_selector`). The selected files replace
+the current queue and use the same player and media session as other tracks.
+They do not require a provider session. This opens files for the current queue;
+it does not maintain a permanent imported library.
+
 `PlayerController` owns the queue and a just_audio player.
 `PlayerAudioHandler` (audio_service) publishes the media session and forwards
 notification / lock-screen / Bluetooth buttons to that same controller.

@@ -845,7 +845,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 _showToast('Added to queue');
               },
             ),
-            ListTile(
+            if (item.localFile == null) ListTile(
               leading: const Icon(Icons.radio),
               title: const Text('Start radio'),
               onTap: () {
@@ -853,7 +853,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 _startRadio(item);
               },
             ),
-            ListTile(
+            if (item.localFile == null) ListTile(
               leading: const Icon(Icons.share),
               title: const Text('Share'),
               onTap: () {

@@ -341,6 +341,12 @@ class PlayerController extends ChangeNotifier {
 
   /// Resolve a stream URL for [item] and set it as the active source.
   Future<void> _setSource(MediaItem item) async {
+    final file = item.localFile;
+    if (file != null) {
+      _streamDuration = null;
+      await _player.setAudioSource(ja.AudioSource.uri(file, tag: item));
+      return;
+    }
     final videoId = item.extras['videoId'] as String?;
     if (videoId == null) throw Exception('No videoId for ${item.id}');
 

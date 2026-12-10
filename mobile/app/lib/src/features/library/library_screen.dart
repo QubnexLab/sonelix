@@ -2,6 +2,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../../audio/audio_handler.dart';
 import '../../data/data_barrel.dart';
@@ -281,6 +282,27 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     );
   }
 
+  Future<void> _openLocalAudio() async {
+    const audio = XTypeGroup(
+      label: 'Audio',
+      mimeTypes: ['audio/*'],
+      uniformTypeIdentifiers: ['public.audio'],
+      extensions: ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'],
+    );
+    try {
+      final files = await openFiles(acceptedTypeGroups: [audio]);
+      if (!mounted || files.isEmpty) return;
+      await playerController.updateQueue([
+        for (final file in files) MediaItem.fromLocalFile(file.path, file.name),
+      ]);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open the selected audio.')),
+      );
+    }
+  }
+
   Widget _buildSignedOutState() {
     return Center(
       child: Padding(
@@ -306,6 +328,12 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: SpacingTokens.md),
+            FilledButton.icon(
+              onPressed: _openLocalAudio,
+              icon: const Icon(Icons.audio_file),
+              label: const Text('Open local audio'),
             ),
           ],
         ),

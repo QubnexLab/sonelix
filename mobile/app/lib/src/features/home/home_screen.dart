@@ -177,51 +177,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: SpacingTokens.sm),
         // Shelf content
-        if (shelf.isSongRows)
-          _buildSongRowsShelf(shelf)
-        else
-          _buildCardsShelf(shelf),
+        HomeShelfItems(shelf: shelf),
       ],
-    );
-  }
-
-  Widget _buildSongRowsShelf(Shelf shelf) {
-    final tracks = shelf.tracks;
-    if (tracks.isEmpty) return const SizedBox.shrink();
-
-    final rows = shelf.kind.rows ?? 4;
-
-    return SizedBox(
-      height: rows * 72.0 + (rows - 1) * SpacingTokens.xs,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-        itemCount: tracks.length,
-        separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
-        itemBuilder: (context, index) {
-          final track = tracks[index];
-          return TrackCard(track: track, width: 160);
-        },
-      ),
-    );
-  }
-
-  Widget _buildCardsShelf(Shelf shelf) {
-    final cards = shelf.cards;
-    if (cards.isEmpty) return const SizedBox.shrink();
-
-    return SizedBox(
-      height: 220,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-        itemCount: cards.length,
-        separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
-        itemBuilder: (context, index) {
-          final card = cards[index];
-          return CardItemWidget(card: card);
-        },
-      ),
     );
   }
 
@@ -257,6 +214,30 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Horizontal scrolling leaves the cross-axis unconstrained so the shelf
+/// takes the height of its actual artwork and scaled captions.
+class HomeShelfItems extends StatelessWidget {
+  const HomeShelfItems({super.key, required this.shelf});
+  final Shelf shelf;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = shelf.isSongRows
+        ? [for (final track in shelf.tracks) TrackCard(track: track, width: 160)]
+        : [for (final card in shelf.cards) CardItemWidget(card: card)];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: SpacingTokens.md,
+        children: items,
       ),
     );
   }
@@ -601,34 +582,7 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
                   child: Text(shelf.title, style: TypographyTokens.titleLarge),
                 ),
                 const SizedBox(height: SpacingTokens.sm),
-                if (shelf.isSongRows)
-                  SizedBox(
-                    height: 220,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-                      itemCount: shelf.tracks.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
-                      itemBuilder: (context, index) {
-                        final track = shelf.tracks[index];
-                        return TrackCard(track: track, width: 160);
-                      },
-                    ),
-                  )
-                else
-                  SizedBox(
-                    height: 220,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-                      itemCount: shelf.cards.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
-                      itemBuilder: (context, index) {
-                        final card = shelf.cards[index];
-                        return CardItemWidget(card: card);
-                      },
-                    ),
-                  ),
+                HomeShelfItems(shelf: shelf),
               ],
             );
           },

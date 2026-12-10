@@ -1,6 +1,8 @@
 /// Library screen with tabs for playlists, albums, artists, and songs.
 library;
 
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:file_selector/file_selector.dart';
 
@@ -290,11 +292,20 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
       extensions: ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'],
     );
     try {
-      final files = await openFiles(acceptedTypeGroups: [audio]);
-      if (!mounted || files.isEmpty) return;
-      await playerController.updateQueue([
-        for (final file in files) MediaItem.fromLocalFile(file.path, file.name),
-      ]);
+      final List<MediaItem> items;
+      if (Platform.isAndroid) {
+        const channel = MethodChannel('dev.ytmrs/audio_documents');
+        final documents = await channel.invokeListMethod<Map>('open');
+        items = [
+          for (final document in documents ?? const [])
+            MediaItem.fromDocument(document['uri'] as String, document['name'] as String),
+        ];
+      } else {
+        final files = await openFiles(acceptedTypeGroups: [audio]);
+        items = [for (final file in files) MediaItem.fromLocalFile(file.path, file.name)];
+      }
+      if (!mounted || items.isEmpty) return;
+      await playerController.updateQueue(items);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

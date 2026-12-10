@@ -37,6 +37,14 @@ class MediaItem {
     return MediaItem(id: uri.toString(), title: name, localFile: uri);
   }
 
+  factory MediaItem.fromDocument(String id, String name) {
+    final uri = Uri.parse(id);
+    if (uri.scheme != 'content' || uri.authority.isEmpty) {
+      throw const FormatException('Expected an Android document URI');
+    }
+    return MediaItem(id: id, title: name, localFile: uri);
+  }
+
   /// Build a MediaItem from a Track model.
   factory MediaItem.fromTrack(Track track) {
     return MediaItem(

@@ -1,0 +1,21 @@
+# Rust build outputs (mobile core and FFI crates)
+rust/target/
+rust/*.log
+ffi/target/
+
+# iOS generated binaries and CocoaPods output
+app/ios/RustFFI/ytm_mobile_ffi.xcframework/
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Podfile.lock
+app/ios/Flutter/Generated.xcconfig
+app/ios/Flutter/flutter_export_environment.sh
+
+# Flutter/Dart generated state
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/android/build/
+app/coverage/

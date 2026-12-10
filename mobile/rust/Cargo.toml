@@ -1,0 +1,66 @@
+[package]
+name = "ytm_mobile_core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Shared ytm-rs engine for the Android and iOS Flutter client"
+publish = false
+
+[lib]
+name = "ytm_mobile_core"
+# Upstream's in-file tests assume the desktop crate layout; mobile behavior is covered
+# by tests/ against the public API. The bridge cdylib/staticlib is built from ../ffi.
+test = false
+doctest = false
+
+[features]
+# Compiles api::test_support for tests/ (cargo test --features test-support).
+test-support = []
+
+[dev-dependencies]
+tokio = { version = "1.53.2", features = ["rt", "macros"] }
+
+[dependencies]
+libc = "0.2"
+anyhow = "1.0.104"
+base64 = "0.22.1"
+crossbeam-channel = "0.5.17"
+directories = "6.0.0"
+egui = { version = "0.37.0", default-features = false }
+flate2 = "1.1.5"
+fluent-templates = "0.15.1"
+localzone = "0.3.1"
+log = "0.4.34"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "gzip", "json", "socks"] }
+roxmltree = "0.21"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+sha1 = "0.10.7"
+sys-locale = "0.3.2"
+tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+unicode-normalization = "0.1.26"
+url = "2.5.8"
+uuid = { version = "1.27", features = ["v4"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# No pregenerated bindings for Android in rquickjs: bindgen runs against the NDK.
+rquickjs = { version = "0.14.0", features = ["bindgen"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rquickjs = "0.14.0"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

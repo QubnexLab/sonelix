@@ -59,6 +59,9 @@ pub struct Api {
     restricted: std::sync::atomic::AtomicBool,
     /// The language and country titles and names come in (Settings › Song info).
     locale: RwLock<Locale>,
+    /// Whether the session is written to disk by this process. The mobile client keeps
+    /// it in the platform keystore instead and turns this off.
+    persist: std::sync::atomic::AtomicBool,
 }
 
 /// music.youtube.com's "not available in your area" page, served to addresses in a
@@ -93,7 +96,20 @@ impl Api {
             rotated_at: Default::default(),
             restricted: Default::default(),
             locale: Default::default(),
+            persist: std::sync::atomic::AtomicBool::new(true),
         }
+    }
+
+    /// Whether this process writes the session to disk. Off, [`Api::keep`] and
+    /// [`Api::sign_out`] leave the platform's own secure store in charge of it.
+    // Called by the mobile client, not by the desktop binary.
+    #[allow(dead_code)]
+    pub fn set_persist(&self, on: bool) {
+        self.persist.store(on, Relaxed);
+    }
+
+    fn persistence(&self) -> bool {
+        self.persist.load(Relaxed)
     }
 
     /// Restricted Mode: YouTube leaves out explicit songs and what else it finds mature.
@@ -123,16 +139,28 @@ impl Api {
     /// save, so an older copy can't be saved over it. False when it couldn't be saved.
     pub fn sign_in(&self, s: Session) -> bool {
         let mut slot = self.account.write().unwrap();
-        let saved = self.file.parent().is_some_and(|dir| s.save(dir));
+        let saved = !self.persistence() || self.file.parent().is_some_and(|dir| s.save(dir));
         *slot = Some(Arc::new(s));
         self.epoch.fetch_add(1, Relaxed);
         saved
     }
 
+    /// Sign in for this run only. The mobile client keeps the credential in the
+    /// platform's secure store and restores it there, so nothing is written here.
+    // Called by the mobile client, not by the desktop binary.
+    #[allow(dead_code)]
+    pub fn sign_in_memory(&self, s: Session) {
+        let mut slot = self.account.write().unwrap();
+        *slot = Some(Arc::new(s));
+        self.epoch.fetch_add(1, Relaxed);
+    }
+
     /// Sign out: forget the session, saved copy included, under its lock.
     pub fn sign_out(&self) {
         let mut slot = self.account.write().unwrap();
-        if let Some(dir) = self.file.parent() {
+        if self.persistence()
+            && let Some(dir) = self.file.parent()
+        {
             Session::remove(dir);
         }
         *slot = None;
@@ -182,7 +210,9 @@ impl Api {
                 if let Some(cur) = slot.as_ref().filter(|s| s.same_login(&account)) {
                     let mut next = (**cur).clone();
                     next.visitor_data = fresh.visitor_data;
-                    if let Some(dir) = self.file.parent() {
+                    if self.persistence()
+                        && let Some(dir) = self.file.parent()
+                    {
                         next.save(dir);
                     }
                     *slot = Some(Arc::new(next));
@@ -231,7 +261,9 @@ impl Api {
         // Onto the current session: another request may have updated it meanwhile.
         let Some(new) = slot.as_ref().filter(|s| s.same_login(used)).and_then(|s| s.updated(set_cookies)) else { return };
         // Saved before the lock goes, so saves land in the order the session changed.
-        if let Some(dir) = self.file.parent() {
+        if self.persistence()
+            && let Some(dir) = self.file.parent()
+        {
             new.save(dir);
         }
         *slot = Some(Arc::new(new));

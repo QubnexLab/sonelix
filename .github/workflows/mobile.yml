@@ -32,6 +32,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.2'
           cache: true
 
       - name: Install Rust Android targets
@@ -60,15 +61,23 @@ jobs:
         # Release signing stays local (keystore outside the repository).
         run: |
           flutter build apk --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           flutter build appbundle --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash build/app/outputs/flutter-apk/*release.apk, build/app/outputs/bundle/release/app-release.aab |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content build/app/outputs/SHA256SUMS.txt -Encoding ascii
         working-directory: mobile/app
 
       - uses: actions/upload-artifact@v4
         with:
-          name: android-apk-aab
+          name: android-debug-signed-qualification
           path: |
-            mobile/app/build/app/outputs/flutter-apk/app-release.apk
+            mobile/app/build/app/outputs/flutter-apk/*release.apk
             mobile/app/build/app/outputs/bundle/release/app-release.aab
+            mobile/app/build/app/outputs/SHA256SUMS.txt
           if-no-files-found: error
 
   ios:
@@ -82,6 +91,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.2'
           architecture: arm64
           cache: true
 

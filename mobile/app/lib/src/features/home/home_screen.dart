@@ -488,31 +488,36 @@ class CardItemWidget extends StatelessWidget {
 
 /// Mood/genre screen.
 class MoodScreen extends StatelessWidget {
-  const MoodScreen({super.key, required this.params, required this.title});
+  const MoodScreen({super.key, required this.params, required this.title, this.loadMood});
 
   final String params;
   final String title;
+  final Future<ApiResult<MoodPage>> Function(String)? loadMood;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
-      body: _MoodScreenBody(params: params),
+      body: _MoodScreenBody(
+        key: ValueKey(params),
+        params: params,
+        loadMood: loadMood ?? YtmApiClient.instance.mood,
+      ),
     );
   }
 }
 
 class _MoodScreenBody extends StatefulWidget {
-  const _MoodScreenBody({required this.params});
+  const _MoodScreenBody({super.key, required this.params, required this.loadMood});
 
   final String params;
+  final Future<ApiResult<MoodPage>> Function(String) loadMood;
 
   @override
   State<_MoodScreenBody> createState() => _MoodScreenBodyState();
 }
 
 class _MoodScreenBodyState extends State<_MoodScreenBody> {
-  late final YtmApiClient _api = YtmApiClient.instance;
   MoodPage? _page;
   bool _loading = true;
   String? _error;
@@ -524,8 +529,13 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final result = await _api.mood(widget.params);
+      final result = await widget.loadMood(widget.params).timeout(const Duration(seconds: 15));
+      if (!mounted) return;
       switch (result) {
         case Ok(value: final page):
           setState(() {
@@ -539,6 +549,7 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
           });
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;

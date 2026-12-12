@@ -92,8 +92,9 @@ void main() {
 
     test('six distinct palettes remain available', () {
       final names = ThemeController.instance.availableThemeNames;
-      expect(names, hasLength(6));
-      expect(names.toSet(), hasLength(6));
+      expect(names, containsAll(['YTM-RS', 'Apple Music', 'Material 3',
+        'Fluent', 'Spicy', 'Classic', 'ytm-rs Studio']));
+      expect(names.toSet(), hasLength(names.length));
     });
   });
 }

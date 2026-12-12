@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_barrel.dart';
+import '../theme/glass.dart';
 import '../audio/audio_handler.dart';
 import 'now_playing_screen.dart';
 
@@ -17,6 +18,7 @@ class MiniPlayer extends StatelessWidget {
     if (controller == null) return const SizedBox.shrink();
     return StreamBuilder<PlayerState>(
       stream: controller.stream,
+      initialData: controller.currentState,
       builder: (context, snapshot) {
         final state = snapshot.data;
         if (state == null) return const SizedBox.shrink();
@@ -38,40 +40,23 @@ class MiniPlayer extends StatelessWidget {
             }
           },
           onVerticalDragEnd: (details) {
-            if (details.primaryVelocity! < -300 && state.mediaItem != null) {
+            if ((details.primaryVelocity ?? 0) < -300 && state.mediaItem != null) {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
               );
             }
           },
-          child: Container(
-            height: 72,
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainer,
-              border: Border(
-                top: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  width: 0.5,
-                ),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 8,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            child: GlassSurface(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: SpacingTokens.md,
                   vertical: SpacingTokens.xs,
                 ),
                 child: Row(
                   children: [
-                    _buildArtwork(context, mediaItem),
+                    Hero(tag: 'artwork-${mediaItem?.id}', child: _buildArtwork(context, mediaItem)),
                     const SizedBox(width: SpacingTokens.md),
                     Expanded(
                       child: _buildTrackInfo(context, mediaItem),
@@ -80,7 +65,10 @@ class MiniPlayer extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
+              if (state.duration.inMilliseconds > 0)
+                LinearProgressIndicator(minHeight: 2,
+                  value: (state.position.inMilliseconds / state.duration.inMilliseconds).clamp(0.0, 1.0)),
+            ])),
           ),
         );
       },
@@ -129,8 +117,8 @@ class MiniPlayer extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 2),
-        Text(
-          mediaItem?.artist ?? 'Unknown Artist',
+        if (mediaItem?.artist?.isNotEmpty == true) Text(
+          mediaItem!.artist!,
           style: TypographyTokens.labelSmall.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -146,22 +134,9 @@ class MiniPlayer extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          icon: const Icon(Icons.skip_previous, size: 28),
-          onPressed: () => playerController.skipToPrevious(),
-          tooltip: 'Previous',
-        ),
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.primary,
-            shape: BoxShape.circle,
-          ),
-          child: IconButton(
             icon: Icon(
               playing ? Icons.pause : Icons.play_arrow,
-              color: Theme.of(context).colorScheme.onPrimary,
-              size: 24,
+              size: 32,
             ),
             onPressed: () {
               if (playing) {
@@ -171,7 +146,6 @@ class MiniPlayer extends StatelessWidget {
               }
             },
             tooltip: playing ? 'Pause' : 'Play',
-          ),
         ),
         IconButton(
           icon: const Icon(Icons.skip_next, size: 28),

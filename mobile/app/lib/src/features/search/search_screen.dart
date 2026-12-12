@@ -3,6 +3,9 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../localization/labels.dart';
+import '../../theme/glass.dart';
 
 import '../../audio/audio_barrel.dart';
 import '../../data/data_barrel.dart';
@@ -24,14 +27,36 @@ class _SearchScreenState extends State<SearchScreen> {
   late final YtmSearchController _controller;
   final _searchFieldController = TextEditingController();
   final _focusNode = FocusNode();
+  final _historyStore = SharedPreferences.getInstance();
+  static const _historyKey = 'submitted_searches_v1';
+  List<String> _recent = [];
 
   @override
   void initState() {
     super.initState();
     _controller = YtmSearchController();
+    _historyStore.then((store) {
+      if (mounted) setState(() => _recent = store.getStringList(_historyKey) ?? []);
+    });
     _searchFieldController.addListener(() {
       _controller.updateQuery(_searchFieldController.text);
     });
+  }
+
+  Future<void> _submit(String text) async {
+    final query = text.trim();
+    if (query.isEmpty) return;
+    _focusNode.unfocus();
+    if (_searchFieldController.text != query) {
+      _searchFieldController.value = TextEditingValue(text: query,
+          selection: TextSelection.collapsed(offset: query.length));
+    }
+    _controller.search();
+    final store = await _historyStore;
+    if (!mounted) return;
+    setState(() => _recent = [query,
+      ..._recent.where((old) => old.toLowerCase() != query.toLowerCase())].take(12).toList());
+    await store.setStringList(_historyKey, _recent);
   }
 
   @override
@@ -47,14 +72,33 @@ class _SearchScreenState extends State<SearchScreen> {
     return ChangeNotifierProvider.value(
       value: _controller,
       child: Scaffold(
-        appBar: AppBar(
-          title: _buildSearchField(),
-          automaticallyImplyLeading: false,
-        ),
-        body: Consumer<YtmSearchController>(
+        body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Semantics(header: true, child: Text(tr(context, 'settings-search'),
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2)))),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: GlassSurface(radius: 16, child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchFieldController,
+              builder: (context, value, _) => _buildSearchField()))),
+          Expanded(child: Consumer<YtmSearchController>(
           builder: (context, controller, _) {
             if (controller.query.isEmpty) {
-              return _buildEmptyState();
+              return _recent.isEmpty ? _buildEmptyState() : ListView(
+                padding: const EdgeInsets.all(16), children: [
+                  ListTile(contentPadding: EdgeInsets.zero,
+                    title: Text(tr(context, 'mobile-recent-searches'),
+                      style: Theme.of(context).textTheme.titleLarge),
+                    trailing: IconButton(tooltip: tr(context, 'mobile-clear-recent'),
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        setState(() => _recent = []);
+                        await (await _historyStore).remove(_historyKey);
+                      })),
+                  for (final query in _recent) ListTile(
+                    leading: const Icon(Icons.history), title: Text(query),
+                    onTap: () => _submit(query)),
+                ]);
             }
             if (controller.loading && !controller.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -92,7 +136,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ],
             );
           },
-        ),
+        ))]),
       ),
     );
   }
@@ -102,15 +146,18 @@ class _SearchScreenState extends State<SearchScreen> {
     return TextField(
       controller: _searchFieldController,
       focusNode: _focusNode,
-      autofocus: true,
       decoration: InputDecoration(
-        hintText: 'Search songs, artists, albums...',
+        hintText: tr(context, 'mobile-search-hint'),
+        filled: false,
+        prefixIcon: const Icon(Icons.search_rounded),
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
         border: InputBorder.none,
         hintStyle: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         suffixIcon: _searchFieldController.text.isNotEmpty
             ? IconButton(
                 icon: const Icon(Icons.clear),
-                tooltip: 'Clear search',
+                tooltip: tr(context, 'nav-clear-search'),
                 onPressed: () {
                   _searchFieldController.clear();
                   _controller.clear();
@@ -120,7 +167,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       style: TypographyTokens.bodyLarge,
       textInputAction: TextInputAction.search,
-      onSubmitted: (_) => _controller.search(),
+      onSubmitted: _submit,
     );
   }
 

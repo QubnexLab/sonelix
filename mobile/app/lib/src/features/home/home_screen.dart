@@ -7,6 +7,8 @@ import '../../audio/audio_handler.dart';
 import '../../data/data_barrel.dart';
 import '../../features/collection/collection_barrel.dart';
 import '../../player/player_barrel.dart';
+import '../../localization/labels.dart';
+import '../../shell/settings_sheet.dart';
 import '../../theme/theme_barrel.dart';
 import 'home_controller.dart';
 
@@ -54,10 +56,25 @@ class _HomeScreenState extends State<HomeScreen> {
       body: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
+          final shelves = _controller.homePage?.shelves.where((shelf) =>
+              shelf.isSongRows ? shelf.tracks.isNotEmpty : shelf.cards.isNotEmpty).toList() ?? <Shelf>[];
           return RefreshIndicator(
             onRefresh: () => _controller.refresh(),
             child: CustomScrollView(
               slivers: [
+                SliverToBoxAdapter(child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+                  child: Row(children: [
+                    Expanded(child: Semantics(header: true, child: Text(
+                      tr(context, 'settings-home'),
+                      style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                        fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2),
+                    ))),
+                    IconButton(icon: const Icon(Icons.tune_rounded),
+                        tooltip: tr(context, 'settings-title'),
+                        onPressed: () => showSettingsSheet(context)),
+                  ]),
+                )),
                 // Mood chips
                 if (_controller.hasData && _controller.homePage!.chips.isNotEmpty)
                   SliverToBoxAdapter(
@@ -75,12 +92,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   )
                 else if (_controller.hasData)
                   SliverList.separated(
-                    itemCount: _controller.homePage!.shelves.length +
+                    itemCount: shelves.length +
                         (_controller.hasMore ? 1 : 0),
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: SpacingTokens.lg),
                     itemBuilder: (context, index) {
-                      final shelves = _controller.homePage!.shelves;
                       if (index < shelves.length) {
                         return _buildShelf(shelves[index]);
                       }
@@ -160,7 +176,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Text(
                       shelf.title,
-                      style: TypographyTokens.titleLarge,
+                      style: TypographyTokens.titleLarge.copyWith(
+                        fontWeight: FontWeight.w600, fontSize: 23, letterSpacing: -.5),
                     ),
                     if (shelf.strapline != null)
                       Text(
@@ -172,6 +189,27 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+              if ((shelf.isSongRows ? shelf.tracks.length : shelf.cards.length) > 1)
+                IconButton(
+                  tooltip: tr(context, 'mobile-see-all'),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (context) => Scaffold(
+                      appBar: AppBar(title: Text(shelf.title)),
+                      body: ListView.builder(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: shelf.isSongRows ? shelf.tracks.length : shelf.cards.length,
+                        itemBuilder: (context, i) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Align(alignment: AlignmentDirectional.centerStart,
+                            child: shelf.isSongRows
+                              ? TrackCard(track: shelf.tracks[i], queue: shelf.tracks, index: i, width: 180)
+                              : CardItemWidget(card: shelf.cards[i])),
+                        ),
+                      ),
+                    ),
+                  )),
+                ),
             ],
           ),
         ),
@@ -228,7 +266,8 @@ class HomeShelfItems extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = shelf.isSongRows
-        ? [for (final track in shelf.tracks) TrackCard(track: track, width: 160)]
+        ? [for (final (index, track) in shelf.tracks.indexed)
+            TrackCard(track: track, width: 160, queue: shelf.tracks, index: index)]
         : [for (final card in shelf.cards) CardItemWidget(card: card)];
     if (items.isEmpty) return const SizedBox.shrink();
     return SingleChildScrollView(
@@ -245,10 +284,13 @@ class HomeShelfItems extends StatelessWidget {
 
 /// Compact track card for song rows.
 class TrackCard extends StatelessWidget {
-  const TrackCard({super.key, required this.track, required this.width});
+  const TrackCard({super.key, required this.track, required this.width,
+    this.queue, this.index = 0});
 
   final Track track;
   final double width;
+  final List<Track>? queue;
+  final int index;
 
   @override
   Widget build(BuildContext context) {
@@ -309,19 +351,12 @@ class TrackCard extends StatelessWidget {
   }
 
   Future<void> _playTrack(BuildContext context) async {
-    final api = YtmApiClient.instance;
-    final result = await api.song(track.id, auth: false);
-    if (result is! Ok || result.data == null) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load track: ${result.error ?? "Unknown error"}')),
-        );
-      }
-      return;
-    }
-    final fullTrack = result.data!;
     try {
-      await playerController.playTrack(fullTrack);
+      final loading = playerController.playTrack(track, queueTracks: queue, startIndex: index);
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
+      );
+      await loading;
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -329,11 +364,6 @@ class TrackCard extends StatelessWidget {
         );
       }
       return;
-    }
-    if (context.mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
-      );
     }
   }
 }
@@ -358,7 +388,7 @@ class CardItemWidget extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(
-              aspectRatio: card.round ? 1 : 16 / 9,
+              aspectRatio: card.round || card.target.type == TargetType.album ? 1 : 16 / 9,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(
                   card.round ? RadiusTokens.full : RadiusTokens.sm,

@@ -21,6 +21,14 @@ class ThemePalette {
     required this.name,
     required this.seedLight,
     required this.seedDark,
+    this.titleSize = 24,
+    this.artistSize = 16,
+    this.titleAlignment = TextAlign.center,
+    this.coverRadius = 8,
+    this.coverMaxSize = 280,
+    this.coverShadow = 0.3,
+    this.coverBlur = 24,
+    this.gradientAcross = false,
     this.primaryLight,
     this.primaryDark,
     this.secondaryLight,
@@ -38,6 +46,15 @@ class ThemePalette {
   final String name;
   final Color seedLight;
   final Color seedDark;
+  // Compact-screen equivalents of cover and now_playing in assets/themes/presets.
+  final double titleSize;
+  final double artistSize;
+  final TextAlign titleAlignment;
+  final double coverRadius;
+  final double coverMaxSize;
+  final double coverShadow;
+  final double coverBlur;
+  final bool gradientAcross;
 
   // Optional overrides for specific roles
   final Color? primaryLight;
@@ -87,7 +104,8 @@ class ThemePalette {
 
   Color _onColor(Color color) {
     // Return white or black based on luminance for accessibility
-    return color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
+    // Pick whichever has the higher WCAG contrast against the actual fill.
+    return color.computeLuminance() > 0.17913 ? Colors.black : Colors.white;
   }
 }
 
@@ -95,6 +113,8 @@ class ThemePalette {
 /// Deep red (#E62117) on near-black (#121212) for dark, white for light.
 const ThemePalette kYtmRsPalette = ThemePalette(
   name: 'YTM-RS',
+  titleSize: 28, artistSize: 17, titleAlignment: TextAlign.start,
+  coverRadius: 12, coverBlur: 60, coverShadow: 0.55,
   seedLight: Color(0xFFE62117),
   seedDark: Color(0xFFE62117),
   primaryLight: Color(0xFFE62117),
@@ -115,6 +135,8 @@ const ThemePalette kYtmRsPalette = ThemePalette(
 /// Vibrant pink (#FA2373) on white / near-black.
 const ThemePalette kAppleMusicPalette = ThemePalette(
   name: 'Apple Music',
+  titleSize: 20, artistSize: 20, titleAlignment: TextAlign.start,
+  coverRadius: 12, coverMaxSize: 200,
   seedLight: Color(0xFFFA2373),
   seedDark: Color(0xFFFF458A),
   primaryLight: Color(0xFFFA2373),
@@ -144,6 +166,7 @@ const ThemePalette kMaterial3Palette = ThemePalette(
 /// Microsoft's blue (#0078D4) with neutral grays.
 const ThemePalette kFluentPalette = ThemePalette(
   name: 'Fluent',
+  titleSize: 28, artistSize: 14, coverShadow: 0.4,
   seedLight: Color(0xFF0078D4),
   seedDark: Color(0xFF60CDFF),
   primaryLight: Color(0xFF0078D4),
@@ -164,6 +187,7 @@ const ThemePalette kFluentPalette = ThemePalette(
 /// Warm terracotta/orange palette.
 const ThemePalette kSpicyPalette = ThemePalette(
   name: 'Spicy',
+  titleSize: 33, artistSize: 23, coverBlur: 20, coverShadow: 0.271,
   seedLight: Color(0xFFE85D04),
   seedDark: Color(0xFFFF8C42),
   primaryLight: Color(0xFFE85D04),
@@ -184,6 +208,8 @@ const ThemePalette kSpicyPalette = ThemePalette(
 /// Neutral grayscale with blue accent - clean and timeless.
 const ThemePalette kClassicPalette = ThemePalette(
   name: 'Classic',
+  titleSize: 28, artistSize: 17, titleAlignment: TextAlign.start,
+  coverRadius: 12, coverBlur: 60, coverShadow: 0.55, gradientAcross: true,
   seedLight: Color(0xFF1976D2),
   seedDark: Color(0xFF90CAF9),
   primaryLight: Color(0xFF1976D2),
@@ -202,6 +228,7 @@ const ThemePalette kClassicPalette = ThemePalette(
 
 /// All available theme palettes.
 const List<ThemePalette> kAllPalettes = [
+  kStudioPalette,
   kYtmRsPalette,
   kAppleMusicPalette,
   kMaterial3Palette,
@@ -209,6 +236,16 @@ const List<ThemePalette> kAllPalettes = [
   kSpicyPalette,
   kClassicPalette,
 ];
+
+const kStudioPalette = ThemePalette(
+  name: 'ytm-rs Studio',
+  seedLight: Color(0xfffa2d48), seedDark: Color(0xffff375f),
+  primaryLight: Color(0xffbf183e), primaryDark: Color(0xffff6688),
+  surfaceLight: Color(0xffffffff), surfaceDark: Color(0xff1c1c1e),
+  backgroundLight: Color(0xffffffff), backgroundDark: Color(0xff000000),
+  titleSize: 25, artistSize: 17, titleAlignment: TextAlign.start,
+  coverRadius: 16, coverMaxSize: 400, coverShadow: .24,
+);
 
 /// Get a palette by name (case-insensitive).
 ThemePalette? getPaletteByName(String name) {

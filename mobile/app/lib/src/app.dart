@@ -1,6 +1,8 @@
 /// Main app widget with theme controller integration.
 library;
 
+import 'localization/labels.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
@@ -70,18 +72,24 @@ class _YtmAppState extends State<YtmApp> {
       builder: (context, child) {
         return MaterialApp(
           title: 'ytm-rs',
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(data: media.copyWith(
+              disableAnimations: media.disableAnimations || _themeController.reduceMotion,
+            ), child: child!);
+          },
+          themeAnimationDuration: _themeController.reduceMotion
+              ? Duration.zero : const Duration(milliseconds: 200),
           debugShowCheckedModeBanner: false,
-          theme: createAppTheme(_themeController),
-          darkTheme: createAppTheme(_themeController),
+          theme: buildTheme(_themeController.palette, Brightness.light),
+          darkTheme: buildTheme(_themeController.palette, Brightness.dark),
           themeMode: _themeModeFromBrightness(_themeController.brightnessMode),
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          supportedLocales: const [
-            Locale('en', 'US'),
-          ],
+          supportedLocales: supportedCatalogLocales,
           home: _themeController.initialized && _engineReady
               ? _buildAppShell()
               : _buildLoadingScreen(),

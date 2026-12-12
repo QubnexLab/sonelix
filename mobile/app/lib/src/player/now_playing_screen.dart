@@ -1,6 +1,8 @@
 /// Fullscreen Now Playing screen with artwork, controls, queue, and lyrics.
 library;
 
+import '../localization/labels.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +35,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   final LyricsController _lyricsController = LyricsController();
   final GlobalKey _activeLineKey = GlobalKey();
   String? _lyricsTrackId;
+  bool _lyricsExpanded = false;
+  int _lyricsOffsetMs = 0;
   int _lastActiveLine = -2;
   double? _dragFraction;
   String? _paletteTrackId;
@@ -53,12 +57,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
       parent: _animationController,
       curve: const Interval(0.3, 1.0, curve: Curves.easeOut),
     );
-    _animationController.forward();
+    if (ThemeController.instance.reduceMotion ||
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
+      _animationController.value = 1;
+    } else {
+      _animationController.forward();
+    }
+    _paletteTrackId = playerController.currentMediaItem?.id;
     _extractPalette();
     // The artwork gradient has to follow the track, not just the first one.
     _paletteSubscription = playerController.stream.listen((state) {
       final id = state.mediaItem?.id;
-      if (id != null && id != _paletteTrackId) {
+      if (id != _paletteTrackId) {
         _paletteTrackId = id;
         _extractPalette();
       }
@@ -74,12 +84,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
 
   Future<void> _extractPalette() async {
     final artUri = playerController.currentMediaItem?.artUri;
+    final trackId = _paletteTrackId;
+    if (_dominantColor != null) setState(() => _dominantColor = null);
     if (artUri == null) return;
     try {
       final palette = await PaletteGenerator.fromImageProvider(
         CachedNetworkImageProvider(artUri.toString()),
       );
-      if (mounted) {
+      if (mounted && trackId == _paletteTrackId) {
         setState(() {
           _dominantColor =
               palette.dominantColor ?? palette.vibrantColor ?? palette.mutedColor;
@@ -108,23 +120,34 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
         leading: IconButton(
           icon: const Icon(Icons.keyboard_arrow_down, size: 28),
           onPressed: () => Navigator.of(context).pop(),
-          tooltip: 'Minimize',
+          tooltip: tr(context, 'window-minimize'),
         ),
         actions: [
           IconButton(
+            isSelected: _lyricsExpanded,
+            icon: const Icon(Icons.lyrics_outlined),
+            selectedIcon: const Icon(Icons.lyrics),
+            tooltip: tr(context, 'settings-lyrics'),
+            onPressed: () => setState(() {
+              _lyricsExpanded = !_lyricsExpanded;
+              _lastActiveLine = -2;
+            }),
+          ),
+          IconButton(
             icon: const Icon(Icons.queue_music, size: 28),
             onPressed: _showQueueSheet,
-            tooltip: 'Queue',
+            tooltip: tr(context, 'ui-queue'),
           ),
           IconButton(
             icon: const Icon(Icons.more_vert, size: 28),
             onPressed: _showMoreOptions,
-            tooltip: 'More options',
+            tooltip: tr(context, 'ui-more-options'),
           ),
         ],
       ),
       body: StreamBuilder<PlayerState>(
         stream: playerController.stream,
+        initialData: playerController.currentState,
         builder: (context, snapshot) {
           final state = snapshot.data;
           final mediaItem = state?.mediaItem;
@@ -145,17 +168,33 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               return Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
+                    begin: ThemeController.instance.palette.gradientAcross
+                        ? Alignment.centerLeft : Alignment.topCenter,
+                    end: ThemeController.instance.palette.gradientAcross
+                        ? Alignment.centerRight : Alignment.bottomCenter,
                     colors: [bgColor, theme.colorScheme.surface],
                   ),
                 ),
-                child: SafeArea(
-                  child: Column(
+                 child: SafeArea(
+                   child: LayoutBuilder(builder: (context, bounds) {
+                     if (_lyricsExpanded) {
+                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                         Padding(padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                           child: Text(mediaItem.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                             style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
+                         Expanded(child: _buildLyricsTab()),
+                         _buildProgressBar(position, buffered, duration),
+                         _buildMainControls(playing),
+                       ]);
+                     }
+                     final wide = bounds.maxWidth >= 600 && bounds.maxWidth > bounds.maxHeight;
+                     final artworkHeight = (bounds.maxHeight * (wide ? 0.54 : 0.44))
+                         .clamp(112.0, ThemeController.instance.palette.coverMaxSize).toDouble();
+                     final transport = SingleChildScrollView(child: Column(
                     children: [
                       // Artwork
-                      Expanded(
-                        flex: 3,
+                       SizedBox(
+                         height: artworkHeight,
                         child: Center(
                           child: Transform.scale(
                             scale: 0.8 + 0.2 * _artworkScaleAnimation.value,
@@ -188,12 +227,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                       ),
                       const SizedBox(height: SpacingTokens.lg),
                       // Bottom tabs
-                      FadeTransition(
-                        opacity: _controlsFadeAnimation,
-                        child: _buildBottomTabs(),
-                      ),
-                    ],
-                  ),
+                       if (!wide) FadeTransition(
+                         opacity: _controlsFadeAnimation,
+                         child: _buildBottomTabs(),
+                       ),
+                     ],
+                     ));
+                     if (!wide) return transport;
+                     return Row(children: [
+                       Expanded(child: transport),
+                       Expanded(child: _buildBottomTabs(height: bounds.maxHeight)),
+                     ]);
+                   }),
                 ),
               );
             },
@@ -208,32 +253,38 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildArtwork(MediaItem mediaItem) {
-    return Hero(
-      tag: 'artwork-${mediaItem.id}',
-      child: Container(
-        width: 280,
-        height: 280,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(RadiusTokens.md),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.3),
-              blurRadius: 30,
-              offset: const Offset(0, 10),
-              spreadRadius: 2,
+    final look = ThemeController.instance.palette;
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Center(
+        child: Hero(
+          tag: 'artwork-${mediaItem.id}',
+          child: Container(
+            width: look.coverMaxSize,
+            height: look.coverMaxSize,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(look.coverRadius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: look.coverShadow),
+                  blurRadius: look.coverBlur,
+                  offset: const Offset(0, 10),
+                  spreadRadius: 2,
+                ),
+              ],
             ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(RadiusTokens.md),
-          child: mediaItem.artUri != null
-              ? CachedNetworkImage(
-                  imageUrl: mediaItem.artUri.toString(),
-                  fit: BoxFit.cover,
-                  placeholder: (_, _) => _placeholderArtwork(),
-                  errorWidget: (_, _, _) => _placeholderArtwork(),
-                )
-              : _placeholderArtwork(),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(look.coverRadius),
+              child: mediaItem.artUri != null
+                  ? CachedNetworkImage(
+                      imageUrl: mediaItem.artUri.toString(),
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => _placeholderArtwork(),
+                      errorWidget: (_, _, _) => _placeholderArtwork(),
+                    )
+                  : _placeholderArtwork(),
+            ),
+          ),
         ),
       ),
     );
@@ -251,19 +302,23 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildTrackInfo(MediaItem mediaItem) {
+    final look = ThemeController.instance.palette;
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: SpacingTokens.xl,
         vertical: SpacingTokens.md,
       ),
       child: Column(
+        crossAxisAlignment: look.titleAlignment == TextAlign.start
+            ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
         children: [
           Text(
             mediaItem.title,
             style: TypographyTokens.headlineSmall.copyWith(
+              fontSize: look.titleSize,
               fontWeight: FontWeight.w600,
             ),
-            textAlign: TextAlign.center,
+            textAlign: look.titleAlignment,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -271,9 +326,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           Text(
             mediaItem.artist ?? 'Unknown Artist',
             style: TypographyTokens.bodyLarge.copyWith(
+              fontSize: look.artistSize,
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            textAlign: TextAlign.center,
+            textAlign: look.titleAlignment,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -285,7 +341,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 style: TypographyTokens.bodyMedium.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-                textAlign: TextAlign.center,
+                textAlign: look.titleAlignment,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -373,25 +429,14 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           tooltip: 'Previous',
         ),
         const SizedBox(width: SpacingTokens.md),
-        Container(
+        SizedBox(
           width: 72,
           height: 72,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primary,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: theme.colorScheme.primary.withValues(alpha: 0.4),
-                blurRadius: 20,
-                spreadRadius: 2,
-              ),
-            ],
-          ),
           child: IconButton(
             icon: Icon(
               playing ? Icons.pause : Icons.play_arrow,
-              color: theme.colorScheme.onPrimary,
-              size: 32,
+              color: theme.colorScheme.onSurface,
+              size: 52,
             ),
             onPressed: () {
               if (playing) {
@@ -492,17 +537,17 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   // Bottom tabs (lyrics / queue)
   // ---------------------------------------------------------------------------
 
-  Widget _buildBottomTabs() {
+  Widget _buildBottomTabs({double height = 260}) {
     return SizedBox(
-      height: 260,
+      height: height,
       child: DefaultTabController(
         length: 2,
         child: Column(
           children: [
             TabBar(
-              tabs: const [
-                Tab(icon: Icon(Icons.lyrics), text: 'Lyrics'),
-                Tab(icon: Icon(Icons.queue_music), text: 'Queue'),
+              tabs: [
+                Tab(icon: const Icon(Icons.lyrics), text: tr(context, 'settings-lyrics')),
+                Tab(icon: const Icon(Icons.queue_music), text: tr(context, 'ui-queue')),
               ],
               labelColor: Theme.of(context).colorScheme.primary,
               unselectedLabelColor:
@@ -531,6 +576,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   Widget _buildLyricsTab() {
     return StreamBuilder<PlayerState>(
       stream: playerController.stream,
+      initialData: playerController.currentState,
       builder: (context, snapshot) {
         final state = snapshot.data;
         final mediaItem = state?.mediaItem;
@@ -539,10 +585,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
         }
         if (_lyricsTrackId != mediaItem.id) {
           _lyricsTrackId = mediaItem.id;
+          _lyricsOffsetMs = 0;
           _lastActiveLine = -2;
         }
 
         return FutureBuilder<LyricsDto?>(
+          key: ValueKey(mediaItem.id),
           future: _lyricsController.forTrack(mediaItem),
           builder: (context, lyricsSnapshot) {
             if (lyricsSnapshot.connectionState == ConnectionState.waiting) {
@@ -597,8 +645,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             padding: const EdgeInsets.all(SpacingTokens.xl),
             child: SelectableText(
               lyrics.plain ?? lyrics.lines.map((l) => l.text).join('\n'),
-              style: TypographyTokens.bodyLarge.copyWith(height: 1.6),
-              textAlign: TextAlign.center,
+              style: TypographyTokens.bodyLarge.copyWith(
+                height: 1.35, fontWeight: FontWeight.w600, fontSize: _lyricsExpanded ? 28 : 18),
+              textAlign: TextAlign.start,
             ),
           ),
         ),
@@ -611,7 +660,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     LyricsDto lyrics,
     PlayerState state,
   ) {
-    final active = LyricsController.activeLine(lyrics, state.position);
+    final offset = Duration(milliseconds: _lyricsOffsetMs);
+    final active = LyricsController.activeLine(lyrics, state.position + offset);
     if (active != _lastActiveLine) {
       _lastActiveLine = active;
       if (active >= 0) {
@@ -621,7 +671,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           if (lineContext != null) {
             Scrollable.ensureVisible(
               lineContext,
-              duration: const Duration(milliseconds: 250),
+              duration: MediaQuery.disableAnimationsOf(lineContext)
+                  ? Duration.zero : const Duration(milliseconds: 250),
               curve: Curves.easeOut,
               alignment: 0.4,
             );
@@ -634,6 +685,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     return Column(
       children: [
         _buildLyricsSource(context, lyrics.source),
+        if (_lyricsExpanded) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(tooltip: tr(context, 'mobile-lyrics-later'),
+            onPressed: _lyricsOffsetMs <= -5000 ? null : () => setState(() => _lyricsOffsetMs -= 250),
+            icon: const Icon(Icons.remove)),
+          Text('${(_lyricsOffsetMs / 1000).toStringAsFixed(2)} s'),
+          IconButton(tooltip: tr(context, 'mobile-lyrics-earlier'),
+            onPressed: _lyricsOffsetMs >= 5000 ? null : () => setState(() => _lyricsOffsetMs += 250),
+            icon: const Icon(Icons.add)),
+        ]),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.all(SpacingTokens.xl),
@@ -644,16 +704,21 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               return Padding(
                 key: isActive ? _activeLineKey : null,
                 padding: const EdgeInsets.symmetric(vertical: SpacingTokens.sm),
-                child: Text(
+                child: InkWell(
+                  onTap: () => playerController.seek(Duration(milliseconds:
+                      (line.startMs - _lyricsOffsetMs).clamp(0, state.duration.inMilliseconds > 0
+                          ? state.duration.inMilliseconds : 0x7fffffff))),
+                  child: Text(
                   line.text.trim().isEmpty ? '• • •' : line.text,
-                  textAlign: TextAlign.center,
+                  textAlign: TextAlign.start,
                   style: TypographyTokens.bodyLarge.copyWith(
                     height: 1.5,
-                    fontSize: isActive ? 22 : 16,
-                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
+                    fontSize: _lyricsExpanded ? 30 : 20,
+                    fontWeight: FontWeight.w700,
                     color: isActive
-                        ? theme.colorScheme.primary
+                        ? theme.colorScheme.onSurface
                         : theme.colorScheme.onSurfaceVariant,
+                  ),
                   ),
                 ),
               );
@@ -684,6 +749,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   Widget _buildQueueTab({ScrollController? scrollController}) {
     return StreamBuilder<PlayerState>(
       stream: playerController.stream,
+      initialData: playerController.currentState,
       builder: (context, snapshot) {
         final state = snapshot.data;
         final queue = state?.queue ?? [];
@@ -693,6 +759,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
         }
         return Column(
           children: [
+            if (scrollController != null && state?.mediaItem != null)
+              ListTile(leading: const Icon(Icons.graphic_eq),
+                title: Text(tr(context, 'ui-now-playing')),
+                subtitle: Text(state!.mediaItem!.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
               child: Row(
@@ -715,6 +785,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             ),
             Expanded(
               child: ReorderableListView.builder(
+                buildDefaultDragHandles: false,
                 scrollController: scrollController,
                 padding: const EdgeInsets.all(SpacingTokens.md),
                 itemCount: queue.length,
@@ -723,7 +794,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                   final item = queue[index];
                   final isCurrent = index == currentIndex;
                   return ListTile(
-                    key: ValueKey('queue-$index-${item.id}'),
+                    key: ObjectKey(item),
                     leading: SizedBox(
                       width: 48,
                       height: 48,
@@ -767,9 +838,20 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                         IconButton(
                           icon: const Icon(Icons.close, size: 20),
                           tooltip: 'Remove from queue',
-                          onPressed: () => playerController.removeAt(index),
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final removed = tr(context, 'status-removed-queue');
+                            final undo = tr(context, 'ui-undo');
+                            await playerController.removeAt(index);
+                            if (!messenger.mounted) return;
+                            messenger.hideCurrentSnackBar();
+                            messenger.showSnackBar(SnackBar(content: Text(removed),
+                              action: SnackBarAction(label: undo,
+                                  onPressed: () => playerController.restoreQueueItem(index, item))));
+                          },
                         ),
-                        const Icon(Icons.drag_handle, size: 20),
+                        ReorderableDragStartListener(index: index,
+                          child: const SizedBox.square(dimension: 48, child: Icon(Icons.drag_handle))),
                       ],
                     ),
                     onTap: () => playerController.skipToQueueItem(index),
@@ -818,7 +900,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                Expanded(child: _buildQueueTab(scrollController: scrollController)),
+                Expanded(child: ScaffoldMessenger(child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  body: _buildQueueTab(scrollController: scrollController),
+                ))),
               ],
             ),
           );
@@ -833,7 +918,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     showModalBottomSheet(
       context: context,
       builder: (sheetContext) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
@@ -845,6 +930,39 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 _showToast('Added to queue');
               },
             ),
+            if (playerController.duration > Duration.zero) ...[
+              ListTile(
+                leading: const Icon(Icons.first_page),
+                title: Text(tr(context, 'mobile-mark-loop-start')),
+                onTap: () {
+                  if (identical(item, playerController.currentMediaItem)) {
+                    playerController.segment.markStart(playerController.position);
+                  }
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              if (playerController.segment.start != null) ListTile(
+                leading: const Icon(Icons.last_page),
+                title: Text(tr(context, 'mobile-mark-loop-end')),
+                enabled: playerController.segment.canSetEnd(playerController.position),
+                onTap: () {
+                  if (identical(item, playerController.currentMediaItem)) {
+                    playerController.segment.markEnd(playerController.position);
+                  }
+                  Navigator.pop(sheetContext);
+                },
+              ),
+              if (playerController.segment.start != null) ListTile(
+                leading: const Icon(Icons.clear),
+                title: Text(tr(context, 'mobile-clear-segment')),
+                onTap: () {
+                  if (identical(item, playerController.currentMediaItem)) {
+                    playerController.segment.clear();
+                  }
+                  Navigator.pop(sheetContext);
+                },
+              ),
+            ],
             if (item.localFile == null) ListTile(
               leading: const Icon(Icons.radio),
               title: const Text('Start radio'),
@@ -871,11 +989,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               onTap: () {
                 final index = playerController.currentIndex;
                 Navigator.pop(sheetContext);
-                if (index >= 0) playerController.removeAt(index);
+                if (index >= 0 && identical(item, playerController.currentMediaItem)) {
+                  playerController.removeAt(index);
+                }
               },
             ),
           ],
-        ),
+        )),
       ),
     );
   }

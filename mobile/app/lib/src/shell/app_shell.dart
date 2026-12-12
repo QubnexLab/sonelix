@@ -6,14 +6,16 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio/audio_handler.dart';
+import '../localization/labels.dart';
 import '../theme/theme_barrel.dart';
+import '../theme/glass.dart';
 import 'settings_sheet.dart';
 
 /// Destinations for the main navigation.
 enum AppDestination {
-  home(0, 'Home', Icons.home_outlined, Icons.home),
-  search(1, 'Search', Icons.search_outlined, Icons.search),
-  library(2, 'Library', Icons.queue_music_outlined, Icons.queue_music);
+  home(0, 'settings-home', Icons.home_outlined, Icons.home),
+  search(1, 'settings-search', Icons.search_outlined, Icons.search),
+  library(2, 'nav-library', Icons.queue_music_outlined, Icons.queue_music);
 
   const AppDestination(this.destinationIndex, this.label, this.icon, this.selectedIcon);
 
@@ -108,12 +110,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
     return Scaffold(
       body: SafeArea(
+        bottom: isTablet,
         child: _buildBody(context, isTablet),
       ),
       floatingActionButton: widget.floatingActionButton,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: !isTablet ? _buildBottomNavBar(context) : null,
-      extendBody: true,
     );
   }
 
@@ -132,21 +134,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   }
 
   Widget _buildContentArea(BuildContext context) {
-    return Stack(
+    return Column(
       children: [
         // Main content
-        widget.child,
+        Expanded(child: widget.child),
 
         // Mini player overlay
         if (widget.miniPlayer != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SizeTransition(
+          SizeTransition(
               sizeFactor: _miniPlayerAnimation,
               child: widget.miniPlayer!,
-            ),
           ),
       ],
     );
@@ -167,7 +164,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
         return NavigationRailDestination(
           icon: Icon(dest.icon, size: 24),
           selectedIcon: Icon(dest.selectedIcon, size: 24),
-          label: Text(dest.label, style: TypographyTokens.labelSmall),
+          label: Text(tr(context, dest.label), style: TypographyTokens.labelSmall),
         );
       }).toList(),
       backgroundColor: theme.colorScheme.surface,
@@ -239,18 +236,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
     return SafeArea(
       top: false,
-      child: Container(
-        height: kNavBarHeight +
-            (widget.miniPlayer != null && _showMiniPlayer ? kMiniPlayerHeight : 0),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          border: Border(
-            top: BorderSide(
-              color: theme.colorScheme.outlineVariant,
-              width: 0.5,
-            ),
-          ),
-        ),
+      minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: GlassSurface(
+        radius: 32,
         child: NavigationBar(
           selectedIndex: widget.currentDestination.destinationIndex,
           onDestinationSelected: (index) {
@@ -260,11 +248,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             return NavigationDestination(
               icon: Icon(dest.icon, size: 24),
               selectedIcon: Icon(dest.selectedIcon, size: 24),
-              label: dest.label,
+              label: tr(context, dest.label),
             );
           }).toList(),
-          backgroundColor: theme.colorScheme.surface,
-          indicatorColor: theme.colorScheme.primaryContainer,
+          elevation: 0,
+          backgroundColor: Colors.transparent,
+          indicatorColor: theme.colorScheme.primary.withValues(alpha: .12),
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           height: kNavBarHeight,
           animationDuration: DurationTokens.fast,

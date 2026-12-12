@@ -31,9 +31,13 @@ class ThemeController extends ChangeNotifier {
   /// Singleton instance.
   static ThemeController get instance => _instance;
 
-  ThemePalette _palette = kYtmRsPalette;
+  ThemePalette _palette = kStudioPalette;
   BrightnessMode _brightnessMode = BrightnessMode.system;
   bool _initialized = false;
+  bool _translucent = true;
+  bool _reduceMotion = false;
+  bool get translucent => _translucent;
+  bool get reduceMotion => _reduceMotion;
 
   /// Current theme palette.
   ThemePalette get palette => _palette;
@@ -71,6 +75,8 @@ class ThemeController extends ChangeNotifier {
     if (_initialized) return;
 
     final prefs = await SharedPreferences.getInstance();
+    _translucent = prefs.getBool('appearance_translucency') ?? true;
+    _reduceMotion = prefs.getBool('appearance_reduce_motion') ?? false;
     final themeName = prefs.getString(_kThemeNameKey);
     final brightnessIndex = prefs.getInt(_kBrightnessKey);
 
@@ -92,6 +98,18 @@ class ThemeController extends ChangeNotifier {
   }
 
   /// Set the theme palette by name.
+  Future<void> setTranslucent(bool enabled) async {
+    _translucent = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('appearance_translucency', enabled);
+  }
+
+  Future<void> setReduceMotion(bool enabled) async {
+    _reduceMotion = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('appearance_reduce_motion', enabled);
+  }
+
   Future<void> setTheme(String name) async {
     final palette = getPaletteByName(name);
     if (palette == null) return;

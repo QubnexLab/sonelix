@@ -2,6 +2,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import 'tokens.dart';
 import 'palettes.dart';
@@ -26,6 +27,8 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness) {
 
     // App bar theme
     appBarTheme: AppBarTheme(
+      systemOverlayStyle: brightness == Brightness.light
+          ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
       backgroundColor: scheme.surface,
       foregroundColor: scheme.onSurface,
       elevation: 0,

@@ -14,6 +14,8 @@ import '../../theme/theme_barrel.dart';
 import '../../player/track_actions.dart';
 import '../collection/collection_screen.dart';
 import 'library_controller.dart';
+import 'local_catalog.dart';
+import '../../localization/labels.dart';
 
 /// Library screen widget.
 class LibraryScreen extends StatefulWidget {
@@ -27,10 +29,15 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   late final LibraryController _controller;
   late final TabController _tabController;
   late bool _wasSignedIn;
+  late final Future<LocalCatalog> _catalog;
+  String _query = '';
+  bool _favoritesOnly = false;
+  bool _sortByTitle = false;
 
   @override
   void initState() {
     super.initState();
+    _catalog = LocalCatalog.open();
     _controller = LibraryController();
     _tabController = TabController(length: LibraryTab.values.length, vsync: this);
     _tabController.addListener(_onTabChanged);
@@ -67,7 +74,8 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Library'),
+        title: Text(tr(context, 'nav-library'), style: Theme.of(context).textTheme.headlineLarge
+            ?.copyWith(fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2)),
         actions: [
           IconButton(
             icon: const Icon(Icons.settings_outlined),
@@ -75,7 +83,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
             onPressed: () => showSettingsSheet(context),
           ),
         ],
-        bottom: TabBar(
+        bottom: !AuthController.instance.signedIn ? null : TabBar(
           controller: _tabController,
           isScrollable: true,
           tabs: LibraryTab.values.map((tab) {
@@ -305,51 +313,119 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
         items = [for (final file in files) MediaItem.fromLocalFile(file.path, file.name)];
       }
       if (!mounted || items.isEmpty) return;
+      final catalog = await _catalog;
+      await catalog.add(items);
+      if (!mounted) return;
+      setState(() {});
       await playerController.updateQueue(items);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open the selected audio.')),
+        SnackBar(content: Text(tr(context, 'mobile-local-error'))),
       );
     }
   }
 
   Widget _buildSignedOutState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(SpacingTokens.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.account_circle_outlined,
-              size: 80,
-              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: SpacingTokens.lg),
-            Text(
-              'Library',
-              style: TypographyTokens.headlineSmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: SpacingTokens.md),
-            Text(
-              'Account libraries are unavailable in this build.',
-              style: TypographyTokens.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return FutureBuilder<LocalCatalog>(
+      future: _catalog,
+      builder: (context, snapshot) {
+        final catalog = snapshot.data;
+        final all = catalog?.items ?? const <MediaItem>[];
+        final items = all.reversed.where((item) =>
+          (!_favoritesOnly || catalog!.favorite(item.id)) &&
+          item.title.toLowerCase().contains(_query.toLowerCase())).toList();
+        if (_sortByTitle) {
+          items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(SpacingTokens.md),
+          itemCount: 1 + items.length,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (all.isNotEmpty) TextField(
+                  onChanged: (value) => setState(() => _query = value.trim()),
+                  decoration: InputDecoration(
+                    hintText: tr(context, 'mobile-find-local'),
+                    prefixIcon: const Icon(Icons.search_rounded),
+                  ),
+                ),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: OutlinedButton.icon(
+                  onPressed: _openLocalAudio,
+                  icon: const Icon(Icons.library_music_outlined),
+                  label: Text(tr(context, 'mobile-local-audio')))),
+                if (all.isEmpty)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(tr(context, 'mobile-library-intro'),
+                        style: Theme.of(context).textTheme.bodyLarge))
+                else ...[
+                  Wrap(spacing: 8, children: [
+                    FilterChip(label: Text(tr(context, 'mobile-local-favorites')),
+                      selected: _favoritesOnly,
+                      onSelected: (value) => setState(() => _favoritesOnly = value)),
+                    PopupMenuButton<bool>(
+                      tooltip: tr(context, 'mobile-library-sort'),
+                      initialValue: _sortByTitle,
+                      icon: const Icon(Icons.sort),
+                      onSelected: (value) => setState(() => _sortByTitle = value),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: false, child: Text(tr(context, 'mobile-recently-added'))),
+                        PopupMenuItem(value: true, child: Text(tr(context, 'mobile-library-title'))),
+                      ]),
+                  ]),
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(tr(context, _sortByTitle ? 'mobile-library-title' : 'mobile-recently-added'),
+                        style: Theme.of(context).textTheme.titleLarge)),
+                  if (items.isEmpty) Text(tr(context, 'mobile-no-local-matches')),
+                ],
+              ]);
+            }
+            final item = items[index - 1];
+            final favorite = catalog!.favorite(item.id);
+            return ListTile(
+              key: ValueKey(item.id),
+              title: Text(item.title),
+              leading: IconButton(
+                tooltip: tr(context, favorite ? 'mobile-local-unfavorite' : 'mobile-local-favorite'),
+                icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
+                onPressed: () => _changeCatalog(catalog.toggleFavorite(item.id)),
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: SpacingTokens.md),
-            FilledButton.icon(
-              onPressed: _openLocalAudio,
-              icon: const Icon(Icons.audio_file),
-              label: const Text('Open local audio'),
-            ),
-          ],
-        ),
-      ),
+              trailing: IconButton(
+                tooltip: tr(context, 'mobile-local-remove'),
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: () => _changeCatalog(catalog.remove(item.id)),
+              ),
+              onTap: () async {
+                try {
+                  await playerController.updateQueue(items, startIndex: index - 1);
+                } catch (_) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(tr(context, 'mobile-local-error'))),
+                    );
+                  }
+                }
+              },
+            );
+          },
+        );
+      },
     );
+  }
+
+  Future<void> _changeCatalog(Future<void> change) async {
+    try {
+      await change;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr(context, 'mobile-catalog-error'))),
+        );
+      }
+    }
+    if (mounted) setState(() {});
   }
 }
 

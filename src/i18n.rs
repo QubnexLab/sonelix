@@ -230,6 +230,15 @@ mod tests {
                 let p = e.path();
                 if p.is_dir() {
                     walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "dart") && !p.ends_with("catalog.dart") {
+                    let src = std::fs::read_to_string(&p).unwrap();
+                    for (i, _) in src.match_indices("'mobile-") {
+                        if let Some((literal, _)) = src[i + 1..].split_once('\'')
+                            && literal.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                        {
+                            out.push((literal.to_owned(), p.display().to_string()));
+                        }
+                    }
                 } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
                     let src = std::fs::read_to_string(&p).unwrap();
                     for (i, _) in src.match_indices("tr!(\"") {
@@ -246,6 +255,7 @@ mod tests {
         }
         let mut out = Vec::new();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("mobile/app/lib"), &mut out);
         // The Song info pickers construct their IDs from the offered service codes.
         out.extend(crate::locale::LANGUAGES.iter().map(|l| (format!("content-language-{}", l.0.to_ascii_lowercase()), "src/locale.rs".to_owned())));
         out.extend(crate::locale::COUNTRIES.iter().map(|c| (format!("content-country-{}", c.0.to_ascii_lowercase()), "src/locale.rs".to_owned())));

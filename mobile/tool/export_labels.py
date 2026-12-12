@@ -5,6 +5,7 @@ import re
 
 root = Path(__file__).resolve().parents[2]
 keys = {
+    "mobile-animated-artwork",
     "mobile-translucency", "mobile-reduce-motion", "settings-playback", "settings-appearance",
     "ui-theme", "settings-general", "settings-about",
     "ui-now-playing", "ui-undo", "status-removed-queue",

@@ -36,6 +36,8 @@ class ThemeController extends ChangeNotifier {
   bool _initialized = false;
   bool _translucent = true;
   bool _reduceMotion = false;
+  bool _animatedArtwork = true;
+  bool get animatedArtwork => _animatedArtwork;
   bool get translucent => _translucent;
   bool get reduceMotion => _reduceMotion;
 
@@ -77,6 +79,7 @@ class ThemeController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _translucent = prefs.getBool('appearance_translucency') ?? true;
     _reduceMotion = prefs.getBool('appearance_reduce_motion') ?? false;
+    _animatedArtwork = prefs.getBool('appearance_animated_artwork') ?? true;
     final themeName = prefs.getString(_kThemeNameKey);
     final brightnessIndex = prefs.getInt(_kBrightnessKey);
 
@@ -108,6 +111,12 @@ class ThemeController extends ChangeNotifier {
     _reduceMotion = enabled;
     notifyListeners();
     await (await SharedPreferences.getInstance()).setBool('appearance_reduce_motion', enabled);
+  }
+
+  Future<void> setAnimatedArtwork(bool enabled) async {
+    _animatedArtwork = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('appearance_animated_artwork', enabled);
   }
 
   Future<void> setTheme(String name) async {

@@ -22,3 +22,4 @@ mobile-lyrics-earlier = Show lyrics earlier
 mobile-lyrics-later = Show lyrics later
 mobile-translucency = Translucent controls
 mobile-reduce-motion = Reduce motion
+mobile-animated-artwork = Animate artwork background

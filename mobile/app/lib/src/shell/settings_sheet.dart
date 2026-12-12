@@ -158,6 +158,9 @@ void showSettingsSheet(BuildContext context) {
                 SwitchListTile.adaptive(
                   title: Text(tr(context, 'mobile-reduce-motion')),
                   value: controller.reduceMotion, onChanged: controller.setReduceMotion),
+                if (controller.palette == kStudioPalette) SwitchListTile.adaptive(
+                  title: Text(tr(context, 'mobile-animated-artwork')),
+                  value: controller.animatedArtwork, onChanged: controller.setAnimatedArtwork),
                 ]),
                 _SettingsGroup(title: tr(context, 'settings-general'), children: [
                   ListTile(leading: const Icon(Icons.info_outline),

@@ -47,6 +47,7 @@ const labels = <String, Map<String, String>>{
     "window-minimize": "Minimieren"
   },
   "en-US": {
+    "mobile-animated-artwork": "Animate artwork background",
     "mobile-catalog-error": "Could not save the local library.",
     "mobile-clear-recent": "Clear recent searches",
     "mobile-clear-segment": "Clear A–B loop",

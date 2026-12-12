@@ -15,6 +15,7 @@ import '../theme/theme_barrel.dart';
 import '../audio/audio_handler.dart';
 import '../data/data_barrel.dart';
 import 'lyrics_controller.dart';
+import 'artwork_background.dart';
 
 /// Fullscreen Now Playing screen.
 class NowPlayingScreen extends StatefulWidget {
@@ -31,6 +32,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   late Animation<double> _controlsFadeAnimation;
 
   PaletteColor? _dominantColor;
+  final _paletteCache = <Uri, PaletteColor>{};
 
   final LyricsController _lyricsController = LyricsController();
   final GlobalKey _activeLineKey = GlobalKey();
@@ -85,20 +87,27 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   Future<void> _extractPalette() async {
     final artUri = playerController.currentMediaItem?.artUri;
     final trackId = _paletteTrackId;
-    if (_dominantColor != null) setState(() => _dominantColor = null);
-    if (artUri == null) return;
+    if (artUri == null || _paletteCache.containsKey(artUri)) {
+      setState(() => _dominantColor = _paletteCache[artUri]);
+      return;
+    }
     try {
       final palette = await PaletteGenerator.fromImageProvider(
         CachedNetworkImageProvider(artUri.toString()),
+        size: const Size(96, 96),
       );
       if (mounted && trackId == _paletteTrackId) {
         setState(() {
           _dominantColor =
               palette.dominantColor ?? palette.vibrantColor ?? palette.mutedColor;
+          if (_dominantColor != null) {
+            _paletteCache[artUri] = _dominantColor!;
+            if (_paletteCache.length > 24) _paletteCache.remove(_paletteCache.keys.first);
+          }
         });
       }
     } catch (_) {
-      // Ignore palette errors.
+      if (mounted && trackId == _paletteTrackId) setState(() => _dominantColor = null);
     }
   }
 
@@ -165,17 +174,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           return AnimatedBuilder(
             animation: _animationController,
             builder: (context, child) {
-              return Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: ThemeController.instance.palette.gradientAcross
-                        ? Alignment.centerLeft : Alignment.topCenter,
-                    end: ThemeController.instance.palette.gradientAcross
-                        ? Alignment.centerRight : Alignment.bottomCenter,
-                    colors: [bgColor, theme.colorScheme.surface],
-                  ),
-                ),
-                 child: SafeArea(
+              final content = SafeArea(
                    child: LayoutBuilder(builder: (context, bounds) {
                      if (_lyricsExpanded) {
                        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -239,8 +238,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                        Expanded(child: _buildBottomTabs(height: bounds.maxHeight)),
                      ]);
                    }),
-                ),
               );
+              if (ThemeController.instance.palette == kStudioPalette) {
+                return AdaptiveArtworkBackground(
+                  accent: _dominantColor?.color ?? theme.colorScheme.primary,
+                  moving: playing && ThemeController.instance.animatedArtwork,
+                  child: content,
+                );
+              }
+              return DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                begin: ThemeController.instance.palette.gradientAcross ? Alignment.centerLeft : Alignment.topCenter,
+                end: ThemeController.instance.palette.gradientAcross ? Alignment.centerRight : Alignment.bottomCenter,
+                colors: [bgColor, theme.colorScheme.surface],
+              )), child: content);
             },
           );
         },

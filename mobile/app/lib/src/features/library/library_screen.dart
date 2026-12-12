@@ -530,7 +530,7 @@ class LibraryTrackTile extends StatelessWidget {
       return;
     }
     if (context.mounted) {
-      Navigator.of(context).push(
+      Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
       );
     }

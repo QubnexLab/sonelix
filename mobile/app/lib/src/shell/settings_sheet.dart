@@ -15,6 +15,7 @@ import '../theme/theme_barrel.dart';
 void showSettingsSheet(BuildContext context) {
   showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (context) => AnimatedBuilder(

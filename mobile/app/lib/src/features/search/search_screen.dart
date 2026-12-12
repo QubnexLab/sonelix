@@ -438,7 +438,7 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
     if (context.mounted) {
-      await Navigator.of(context).push(
+      await Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
       );
     }
@@ -461,7 +461,7 @@ class _SearchScreenState extends State<SearchScreen> {
             return;
           }
           if (context.mounted) {
-            await Navigator.of(context).push(
+            await Navigator.of(context, rootNavigator: true).push(
               MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
             );
           }

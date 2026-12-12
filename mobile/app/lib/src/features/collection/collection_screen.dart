@@ -497,7 +497,7 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
       return;
     }
     if (mounted) {
-      Navigator.of(context).push(
+      Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
       );
     }

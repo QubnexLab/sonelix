@@ -10,7 +10,9 @@ import 'package:path_provider/path_provider.dart';
 
 import 'theme/theme_barrel.dart';
 import 'shell/shell_barrel.dart';
+import 'shell/destination_stack.dart';
 import 'data/data_barrel.dart';
+import 'audio/audio_handler.dart';
 import 'features/home/home_barrel.dart';
 import 'features/search/search_barrel.dart';
 import 'features/library/library_barrel.dart';
@@ -51,18 +53,22 @@ class _YtmAppState extends State<YtmApp> {
     _engineInitializing = true;
 
     try {
-      final directory = await getApplicationDocumentsDirectory();
-      final result = await YtmApiClient.instance.init(
-        dataDir: directory.path, hl: 'en', gl: 'US',
-      );
-      if (result is Err) throw StateError('Engine initialization failed');
-      await AuthController.instance.initialize();
+      await Future.wait([_initializeCore(), initPlayerController()]);
       if (mounted) setState(() => _engineReady = true);
     } catch (_) {
       if (mounted) setState(() => _engineError = 'Could not start the music engine.');
     } finally {
       _engineInitializing = false;
     }
+  }
+
+  Future<void> _initializeCore() async {
+    final directory = await getApplicationDocumentsDirectory();
+    final result = await YtmApiClient.instance.init(
+      dataDir: directory.path, hl: 'en', gl: 'US',
+    );
+    if (result is Err) throw StateError('Engine initialization failed');
+    await AuthController.instance.initialize();
   }
 
   @override
@@ -141,12 +147,15 @@ class _YtmAppState extends State<YtmApp> {
     return AppShell(
       currentDestination: _currentDestination,
       onDestinationSelected: (destination) {
+        FocusManager.instance.primaryFocus?.unfocus();
         setState(() {
           _currentDestination = destination;
         });
       },
       miniPlayer: _buildMiniPlayer(),
-      child: _buildDestinationScreen(_currentDestination),
+      child: DestinationStack(index: _currentDestination.destinationIndex,
+        count: AppDestination.values.length,
+        buildRoot: (index) => _buildDestinationScreen(AppDestination.fromIndex(index))),
     );
   }
 

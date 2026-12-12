@@ -353,7 +353,7 @@ class TrackCard extends StatelessWidget {
   Future<void> _playTrack(BuildContext context) async {
     try {
       final loading = playerController.playTrack(track, queueTracks: queue, startIndex: index);
-      Navigator.of(context).push(
+      Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
       );
       await loading;
@@ -500,7 +500,7 @@ class CardItemWidget extends StatelessWidget {
       return;
     }
     if (context.mounted) {
-      Navigator.of(context).push(
+      Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
       );
     }

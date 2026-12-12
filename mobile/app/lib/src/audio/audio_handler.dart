@@ -11,11 +11,14 @@ import 'package:audio_service/audio_service.dart' as audio_service;
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../data/models.dart';
 import 'media_item.dart';
 import 'queue_state.dart';
+import 'queue_checkpoint.dart';
+import 'loop_segment.dart';
 
 export 'media_item.dart';
 
@@ -120,10 +123,10 @@ class PlayerAudioHandler extends audio_service.BaseAudioHandler {
   String _publishedQueueIds = '';
 
   @override
-  Future<void> play() => _controller.play();
+  Future<void> play() => _controller.play(origin: 'media_session');
 
   @override
-  Future<void> pause() => _controller.pause();
+  Future<void> pause() => _controller.pause(origin: 'media_session');
 
   @override
   Future<void> stop() async {
@@ -133,6 +136,9 @@ class PlayerAudioHandler extends audio_service.BaseAudioHandler {
 
   @override
   Future<void> seek(Duration position) => _controller.seek(position);
+
+  @override
+  Future<void> setSpeed(double speed) => _controller.setSpeed(speed);
 
   @override
   Future<void> skipToNext() => _controller.skipToNext();
@@ -153,6 +159,7 @@ class PlayerAudioHandler extends audio_service.BaseAudioHandler {
       androidCompactActionIndices: const [0, 1, 2],
       processingState: _processingState(),
       playing: state.playing,
+      speed: _controller.speed,
       updatePosition: state.position,
       bufferedPosition: state.bufferedPosition,
       repeatMode: switch (state.loopMode) {
@@ -224,14 +231,58 @@ class PlayerAudioHandler extends audio_service.BaseAudioHandler {
 class PlayerController extends ChangeNotifier {
   final ja.AudioPlayer _player = ja.AudioPlayer();
   final QueueState _queueState = QueueState();
+  final segment = LoopSegment();
+  bool _seekingToLoopStart = false;
 
   List<MediaItem> get _queue => _queueState.items;
   int get _currentIndex => _queueState.currentIndex;
   set _currentIndex(int value) => _queueState.currentIndex = value;
 
   bool _shuffle = false;
+  int _sourceRevision = 0;
+  bool _loadingSource = false;
+  bool _sourceFailed = false;
+  SharedPreferences? _preferences;
+  Duration? _resumePosition;
+  Timer? _checkpointTimer;
+  Future<void> _lastSave = Future.value();
+  static const _checkpointKey = 'playback_queue_v1';
+
+  void _saveQueue() {
+    final preferences = _preferences;
+    if (preferences == null) return;
+    final record = _queue.isEmpty ? null :
+        QueueCheckpoint(_queue, _currentIndex, _loadingSource ? Duration.zero : position).encode();
+    _lastSave = _lastSave.then((_) async {
+      if (record == null) {
+        await preferences.remove(_checkpointKey);
+      } else {
+        await preferences.setString(_checkpointKey, record);
+      }
+    }).catchError((Object _) => _trace('queue_save_failed'));
+  }
+  bool _playWhenReady = false;
+  Timer? _sleepTimer;
+  final ValueNotifier<Duration?> sleepAfter = ValueNotifier(null);
+  double get speed => _player.speed;
+  Stream<double> get speedStream => _player.speedStream;
+
+  Future<void> setSpeed(double value) async {
+    if (!value.isFinite || value < 0.5 || value > 2.0) return;
+    await _player.setSpeed(value);
+    _emitState();
+  }
+
+  void setSleepTimer(Duration? delay) {
+    _sleepTimer?.cancel();
+    sleepAfter.value = delay;
+    if (delay == null) return;
+    _sleepTimer = Timer(delay, () {
+      sleepAfter.value = null;
+      unawaited(pause(origin: 'sleep_timer'));
+    });
+  }
   Duration? _streamDuration;
-  final List<int> _shuffleHistory = [];
 
   final _stateController = StreamController<PlayerState>.broadcast();
   StreamSubscription<ja.ProcessingState>? _processingSubscription;
@@ -239,6 +290,14 @@ class PlayerController extends ChangeNotifier {
   StreamSubscription<Duration?>? _durationSubscription;
   StreamSubscription<bool>? _playingSubscription;
   StreamSubscription<void>? _noisySubscription;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSubscription;
+  StreamSubscription<ja.PlayerException>? _errorSubscription;
+
+  void _trace(String event) {
+    debugPrint('ytm_audio ${DateTime.now().toUtc().toIso8601String()} '
+        '$event index=$_currentIndex playing=$playing '
+        'processing=${processingState.name} position_ms=${position.inMilliseconds}');
+  }
 
   /// Stream of player state changes.
   Stream<PlayerState> get stream => _stateController.stream;
@@ -251,7 +310,7 @@ class PlayerController extends ChangeNotifier {
           : null;
 
   bool get playing => _player.playing;
-  Duration get position => _player.position;
+  Duration get position => _resumePosition ?? _player.position;
   Duration get duration =>
       _streamDuration ?? currentMediaItem?.duration ?? Duration.zero;
   Duration get bufferedPosition => _player.bufferedPosition;
@@ -264,15 +323,37 @@ class PlayerController extends ChangeNotifier {
   // ---- Init ----------------------------------------------------------------
 
   Future<void> init() async {
+    _preferences = await SharedPreferences.getInstance();
+    final saved = QueueCheckpoint.decode(_preferences!.getString(_checkpointKey));
+    if (saved != null) {
+      _queueState.setAll(saved.items, saved.index);
+      _resumePosition = saved.position;
+    }
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
-    // Unplugging headphones should pause, as every music player does.
+    // just_audio handles audio focus and route-loss pauses. Observe these
+    // events without sending a second pause or resuming on focus gain here.
     _noisySubscription = session.becomingNoisyEventStream.listen((_) {
-      unawaited(_player.pause());
+      _playWhenReady = false;
+      _trace('route_becoming_noisy');
+    });
+    _interruptionSubscription = session.interruptionEventStream.listen((event) {
+      if (event.begin && event.type != AudioInterruptionType.duck) {
+        _playWhenReady = false;
+      }
+      _trace('focus_${event.begin ? "begin" : "end"}_${event.type.name}');
+    });
+    _errorSubscription = _player.errorStream.listen((error) {
+      _trace('decoder_error code=${error.code}');
     });
     _processingSubscription =
         _player.processingStateStream.listen(_onProcessingState);
-    _positionSubscription = _player.positionStream.listen((_) => _emitState());
+    _positionSubscription = _player.positionStream.listen((position) {
+      if (!_loadingSource && playing && segment.reachedEnd(position)) {
+        unawaited(_returnToLoopStart());
+      }
+      _emitState();
+    });
     // Some tracks have no metadata duration; the stream knows the real one.
     _durationSubscription = _player.durationStream.listen((value) {
       if (value != null && value != _streamDuration) {
@@ -280,14 +361,22 @@ class PlayerController extends ChangeNotifier {
         _emitState();
       }
     });
-    _playingSubscription = _player.playingStream.listen((_) => _emitState());
+    _playingSubscription = _player.playingStream.distinct().listen((value) {
+      _checkpointTimer?.cancel();
+      if (value) {
+        _checkpointTimer = Timer.periodic(const Duration(seconds: 15), (_) => _saveQueue());
+      } else if (!_loadingSource) {
+        _saveQueue();
+      }
+      _trace('playing_changed=$value');
+      _emitState();
+    });
     _emitState();
   }
 
   // ---- Internal helpers ----------------------------------------------------
 
-  void _emitState() {
-    _stateController.add(PlayerState(
+  PlayerState get currentState => PlayerState(
       mediaItem: currentMediaItem,
       playing: playing,
       position: position,
@@ -297,18 +386,26 @@ class PlayerController extends ChangeNotifier {
       currentIndex: currentIndex,
       shuffle: shuffle,
       loopMode: loopMode,
-    ));
+    );
+
+  void _emitState() {
+    _stateController.add(currentState);
     notifyListeners();
   }
 
   void _onProcessingState(ja.ProcessingState state) {
-    if (state == ja.ProcessingState.completed) {
+    _trace('processing_changed=${state.name}');
+    if (!_loadingSource && state == ja.ProcessingState.completed) {
       _onTrackCompleted();
     }
     _emitState();
   }
 
   void _onTrackCompleted() {
+    if (segment.end != null && playing) {
+      unawaited(_returnToLoopStart());
+      return;
+    }
     final loopMode = _player.loopMode;
     if (loopMode == ja.LoopMode.one) {
       unawaited(_player.seek(Duration.zero));
@@ -328,6 +425,20 @@ class PlayerController extends ChangeNotifier {
     return _currentIndex + 1 < _queue.length;
   }
 
+  Future<void> _returnToLoopStart() async {
+    final start = segment.start;
+    if (_seekingToLoopStart || start == null) return;
+    _seekingToLoopStart = true;
+    try {
+      await _player.seek(start);
+    } catch (_) {
+      segment.clear();
+      _trace('segment_seek_failed');
+    } finally {
+      _seekingToLoopStart = false;
+    }
+  }
+
   int _pickShuffleIndex() {
     if (_queue.length <= 1) return 0;
     // Simple pseudo-random from current timestamp.
@@ -340,7 +451,7 @@ class PlayerController extends ChangeNotifier {
   // ---- Audio-source helpers ------------------------------------------------
 
   /// Resolve a stream URL for [item] and set it as the active source.
-  Future<void> _setSource(MediaItem item) async {
+  Future<void> _setSource(MediaItem item, int revision) async {
     final file = item.localFile;
     if (file != null) {
       _streamDuration = null;
@@ -351,7 +462,9 @@ class PlayerController extends ChangeNotifier {
     if (videoId == null) throw Exception('No videoId for ${item.id}');
 
     final api = YtmApiClient.instance;
-    final result = await api.resolveStream(videoId, aac: Platform.isIOS);
+    final result = await api.resolveStream(videoId, aac: Platform.isIOS)
+        .timeout(const Duration(seconds: 25));
+    if (revision != _sourceRevision) return;
     if (result is! Ok) throw Exception('Stream resolve failed: ${result.error}');
 
     final stream = result.data!;
@@ -375,37 +488,74 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Play whatever item is at [_currentIndex].
-  Future<void> _playCurrent() async {
+  Future<void> _playCurrent({Duration startAt = Duration.zero}) async {
     if (_currentIndex < 0 || _currentIndex >= _queue.length) return;
-    await _setSource(_queue[_currentIndex]);
-    // just_audio's play() completes when playback pauses/stops/completes,
-    // so do not await it; the state streams keep the UI updated.
-    unawaited(_player.play());
-    _emitState();
+    _trace('source_load');
+    final item = _queue[_currentIndex];
+    segment.clear();
+    final revision = ++_sourceRevision;
+    _loadingSource = true;
+    _resumePosition = null;
+    _sourceFailed = false;
+    _playWhenReady = true;
+    _streamDuration = null;
+    try {
+      await _player.pause();
+      if (revision != _sourceRevision) return;
+      _emitState();
+      await _setSource(item, revision);
+      if (revision == _sourceRevision && startAt > Duration.zero) {
+        await _player.seek(startAt);
+      }
+      if (revision == _sourceRevision && _playWhenReady) {
+        unawaited(_player.play());
+      }
+    } catch (_) {
+      if (revision == _sourceRevision) {
+        _sourceFailed = true;
+        rethrow;
+      }
+    } finally {
+      if (revision == _sourceRevision) {
+        _loadingSource = false;
+        _saveQueue();
+        _emitState();
+      }
+    }
   }
 
   // ---- Queue management ----------------------------------------------------
 
-  Future<void> updateQueue(List<MediaItem> newQueue) async {
-    _shuffleHistory.clear();
-    _queueState.setAll(newQueue, 0);
+  Future<void> updateQueue(List<MediaItem> newQueue, {int startIndex = 0}) async {
+    _queueState.setAll(newQueue, startIndex);
     if (_queue.isNotEmpty) {
       await _playCurrent();
     } else {
-      await _player.stop();
-      _emitState();
+      await stop();
     }
   }
 
   /// Append [item] to the end of the queue without interrupting playback.
   void addToQueue(MediaItem item) {
     _queueState.add(item);
+    _saveQueue();
     _emitState();
   }
 
   /// Insert [item] directly after the current track.
   void playNext(MediaItem item) {
     _queueState.playNext(item);
+    _saveQueue();
+    _emitState();
+  }
+
+  void restoreQueueItem(int index, MediaItem item) {
+    _queueState.insertAtIndex(index, item);
+    if (_currentIndex < 0) {
+      _currentIndex = 0;
+      _resumePosition = Duration.zero;
+    }
+    _saveQueue();
     _emitState();
   }
 
@@ -414,10 +564,10 @@ class PlayerController extends ChangeNotifier {
   Future<void> removeAt(int index) async {
     final removal = _queueState.removeAt(index);
     if (removal == null) return;
+    if (!removal.wasCurrent) _saveQueue();
     if (removal.nowEmpty) {
       _streamDuration = null;
-      await _player.stop();
-      _emitState();
+      await stop();
       return;
     }
     if (removal.wasCurrent) {
@@ -430,44 +580,63 @@ class PlayerController extends ChangeNotifier {
   /// Move an item to a new position, keeping the current track selected.
   void move(int from, int to) {
     _queueState.move(from, to);
+    _saveQueue();
     _emitState();
   }
 
   /// Stop playback and clear the queue.
   Future<void> clearQueue() async {
-    _shuffleHistory.clear();
     _queueState.clear();
     _streamDuration = null;
-    await _player.stop();
-    _emitState();
+    await stop();
   }
 
   // ---- Playback controls ---------------------------------------------------
 
-  Future<void> play() async {
+  Future<void> play({String origin = 'ui'}) async {
+    _trace('play_requested origin=$origin');
+    _playWhenReady = true;
+    if (_loadingSource) return;
+    final restored = _resumePosition;
+    if (restored != null) return _playCurrent(startAt: restored);
+    if (_sourceFailed) return _playCurrent();
     // play() completes only when playback pauses/stops/completes.
     unawaited(_player.play());
     _emitState();
   }
 
-  Future<void> pause() async {
+  Future<void> pause({String origin = 'ui'}) async {
+    _trace('pause_requested origin=$origin');
+    _playWhenReady = false;
     await _player.pause();
     _emitState();
   }
 
   Future<void> stop() async {
+    _trace('stop_requested');
+    _sourceRevision++;
+    _loadingSource = false;
+    _playWhenReady = false;
     await _player.stop();
+    if (_queue.isEmpty) _resumePosition = null;
+    _saveQueue();
     _emitState();
   }
 
   Future<void> seek(Duration pos) async {
-    await _player.seek(pos);
+    _trace('seek_requested target_ms=${pos.inMilliseconds}');
+    if (_resumePosition != null) {
+      _resumePosition = pos;
+    } else {
+      await _player.seek(pos);
+    }
+    _saveQueue();
     _emitState();
   }
 
   Future<void> skipToNext() async {
     if (_shuffle && _queue.length > 1) {
-      if (_currentIndex >= 0) _shuffleHistory.add(_currentIndex);
+      _queueState.rememberCurrent();
       _currentIndex = _pickShuffleIndex();
     } else if (_currentIndex + 1 < _queue.length) {
       _currentIndex++;
@@ -482,11 +651,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> skipToPrevious() async {
     if (_shuffle && _queue.length > 1) {
       // Previous walks back through what shuffle actually played.
-      if (_shuffleHistory.isNotEmpty) {
-        _currentIndex = _shuffleHistory.removeLast();
-      } else {
-        _currentIndex = _pickShuffleIndex();
-      }
+      _currentIndex = _queueState.takePrevious() ?? _pickShuffleIndex();
     } else if (_currentIndex > 0) {
       _currentIndex--;
     } else if (_player.loopMode == ja.LoopMode.all && _queue.isNotEmpty) {
@@ -499,7 +664,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= _queue.length) return;
-    _shuffleHistory.clear();
+    _queueState.resetHistory();
     _currentIndex = index;
     await _playCurrent();
   }
@@ -509,7 +674,6 @@ class PlayerController extends ChangeNotifier {
   /// Play a [Track] (optionally queuing [queueTracks] around it).
   Future<void> playTrack(Track track, {List<Track>? queueTracks, int startIndex = 0}) async {
     final tracks = queueTracks ?? [track];
-    _shuffleHistory.clear();
     _queueState.setAll(
       tracks.map(MediaItem.fromTrack).toList(),
       startIndex,
@@ -526,7 +690,7 @@ class PlayerController extends ChangeNotifier {
 
   void setShuffle(bool enabled) {
     _shuffle = enabled;
-    if (!enabled) _shuffleHistory.clear();
+    if (!enabled) _queueState.resetHistory();
     _emitState();
   }
 
@@ -534,11 +698,17 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _checkpointTimer?.cancel();
+    _sourceRevision++;
+    _sleepTimer?.cancel();
+    sleepAfter.dispose();
     _processingSubscription?.cancel();
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
     _playingSubscription?.cancel();
     _noisySubscription?.cancel();
+    _interruptionSubscription?.cancel();
+    _errorSubscription?.cancel();
     _player.dispose();
     _stateController.close();
     super.dispose();

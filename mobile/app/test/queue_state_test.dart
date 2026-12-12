@@ -11,6 +11,17 @@ QueueState _queue(List<String> ids, int current) {
 }
 
 void main() {
+  test('shuffle history follows duplicate occurrences across queue edits', () {
+    final state = _queue(['a', 'b', 'a'], 2);
+    state.rememberCurrent();
+    state.currentIndex = 0;
+    state.rememberCurrent();
+    state.playNext(_item('x'));
+    state.move(3, 1);
+    state.removeAt(0);
+    expect(state.takePrevious(), 0);
+    expect(state.takePrevious(), isNull);
+  });
   group('setAll', () {
     test('stores tracks and the selected index', () {
       final state = _queue(['a', 'b', 'c'], 1);
@@ -101,6 +112,17 @@ void main() {
   });
 
   group('move', () {
+    test('repeated inserts have stable identities and undo preserves selection', () {
+      final state = _queue(['a'], 0);
+      final current = state.current!;
+      state.add(current);
+      final copy = state.items.last;
+      expect(copy, isNot(same(current)));
+      state.removeAt(1);
+      state.insertAtIndex(0, copy);
+      expect(state.current, same(current));
+      expect(state.currentIndex, 1);
+    });
     test('keeps the selected occurrence when the same song appears twice', () {
       final state = _queue(['a', 'a', 'b'], 1);
       final selected = state.current;

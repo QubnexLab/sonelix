@@ -52,6 +52,17 @@ void main() {
   });
 
   group('forTrack', () {
+    test('revisiting a track reuses its lyrics', () async {
+      var calls = 0;
+      final controller = LyricsController(fetcher: (_) async {
+        calls++;
+        return Ok<LyricsDto?>(_lyrics());
+      });
+      final first = await controller.forTrack(_item('a'));
+      await controller.forTrack(_item('b'));
+      expect(await controller.forTrack(_item('a')), same(first));
+      expect(calls, 2);
+    });
     test('fetches once per track and reuses the same future', () async {
       var calls = 0;
       final controller = LyricsController(fetcher: (item) async {

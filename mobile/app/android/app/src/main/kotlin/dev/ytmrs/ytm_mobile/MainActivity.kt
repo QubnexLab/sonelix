@@ -58,6 +58,13 @@ class MainActivity : AudioServiceActivity() {
         try {
             // Return metadata only. ExoPlayer streams each granted URI via ContentResolver.
             val selected = documents.filter { it.scheme == "content" }.map { uri ->
+                if (data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: SecurityException) {
+                        // The temporary read grant still permits this playback session.
+                    }
+                }
                 val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 }

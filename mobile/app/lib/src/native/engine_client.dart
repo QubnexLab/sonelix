@@ -66,7 +66,8 @@ class EngineClient {
             return;
           }
           _worker = worker;
-          if (kDebugMode) debugPrint('EngineClient: worker isolate started');
+          debugPrint('ytm_engine ${DateTime.now().toUtc().toIso8601String()} '
+              'worker_started client=${identityHashCode(this)}');
         },
         onError: (Object error, StackTrace _) {
           _terminate(EngineException('failed to start engine worker: $error'));
@@ -115,7 +116,8 @@ class EngineClient {
       if (!_readyCompleter.isCompleted) {
         _readyCompleter.complete();
       }
-      if (kDebugMode) debugPrint('EngineClient: worker ready');
+      debugPrint('ytm_engine ${DateTime.now().toUtc().toIso8601String()} '
+          'worker_ready client=${identityHashCode(this)}');
       return;
     }
     if (message is! Map) {
@@ -158,6 +160,8 @@ class EngineClient {
   /// Mark the client unusable and fail every in-flight request.
   void _terminate(EngineException error) {
     if (_dead) return;
+    debugPrint('ytm_engine ${DateTime.now().toUtc().toIso8601String()} '
+        'worker_terminated client=${identityHashCode(this)}');
     _dead = true;
     _worker?.kill(priority: Isolate.immediate);
     _worker = null;

@@ -17,6 +17,7 @@ class LyricsController {
 
   String? _trackId;
   Future<LyricsDto?>? _future;
+  final _recent = <String, LyricsDto>{};
 
   static Future<ApiResult<LyricsDto?>> _defaultFetch(MediaItem item) {
     // LRCLib synced lyrics first, then LRCLib plain text, then YouTube Music.
@@ -33,11 +34,25 @@ class LyricsController {
   Future<LyricsDto?> forTrack(MediaItem item) {
     if (_future == null || _trackId != item.id) {
       _trackId = item.id;
-      _future = item.localFile == null
-          ? _fetcher(item).then((result) => result.data)
-          : Future<LyricsDto?>.value(null);
+      final cached = _recent.remove(item.id);
+      if (cached != null) {
+        _recent[item.id] = cached;
+        _future = Future.value(cached);
+      } else {
+        _future = item.localFile == null ? _load(item) : Future.value(null);
+      }
     }
     return _future!;
+  }
+
+  Future<LyricsDto?> _load(MediaItem item) async {
+    final result = await _fetcher(item).timeout(const Duration(seconds: 15));
+    final lyrics = result.data;
+    if (lyrics != null) {
+      _recent[item.id] = lyrics;
+      if (_recent.length > 32) _recent.remove(_recent.keys.first);
+    }
+    return lyrics;
   }
 
   /// The line being sung at [position], or -1 before the first line and for

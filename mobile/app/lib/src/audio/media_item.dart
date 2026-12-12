@@ -32,6 +32,11 @@ class MediaItem {
   @override
   int get hashCode => id.hashCode;
 
+  /// Each insertion gets its own identity even when callers reuse a song.
+  MediaItem queueOccurrence() => MediaItem(id: id, title: title,
+      artist: artist, album: album, duration: duration, artUri: artUri,
+      localFile: localFile, extras: extras);
+
   factory MediaItem.fromLocalFile(String path, String name) {
     final uri = Uri.file(path);
     return MediaItem(id: uri.toString(), title: name, localFile: uri);

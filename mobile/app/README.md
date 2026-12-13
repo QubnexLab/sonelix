@@ -1,17 +1,15 @@
-# ytm_mobile
+# Sonelix
 
-A new Flutter project.
+**Feel every beat.** Sonelix is QubnexLab's independent mobile fork of
+[ytm-rs](https://github.com/grapedjuice/ytm-rs), distributed under the
+[upstream GPL-3.0 license](../../LICENSE). It is not affiliated with Apple
+or YouTube.
 
-## Getting Started
+The Flutter app uses the existing ytm-rs playback engine. Its internal
+package name, platform identifiers, and preference keys intentionally retain
+their original names so existing installations can be updated in place.
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The [editable icon master](../brand/sonelix.svg) and
+[wordmark](../brand/wordmark.svg) live in `mobile/brand`.
+Run `python mobile/tool/render_brand.py` from the repository root with
+`resvg-py` and Pillow installed to regenerate the native raster assets.

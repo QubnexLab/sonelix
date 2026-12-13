@@ -15,6 +15,7 @@ import '../theme/theme_barrel.dart';
 import '../audio/audio_handler.dart';
 import '../data/data_barrel.dart';
 import 'lyrics_controller.dart';
+import 'synced_lyrics_lines.dart';
 import 'artwork_background.dart';
 
 /// Fullscreen Now Playing screen.
@@ -35,11 +36,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   final _paletteCache = <Uri, PaletteColor>{};
 
   final LyricsController _lyricsController = LyricsController();
-  final GlobalKey _activeLineKey = GlobalKey();
   String? _lyricsTrackId;
   bool _lyricsExpanded = false;
   int _lyricsOffsetMs = 0;
-  int _lastActiveLine = -2;
   double? _dragFraction;
   String? _paletteTrackId;
   StreamSubscription<PlayerState>? _paletteSubscription;
@@ -139,7 +138,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             tooltip: tr(context, 'settings-lyrics'),
             onPressed: () => setState(() {
               _lyricsExpanded = !_lyricsExpanded;
-              _lastActiveLine = -2;
             }),
           ),
           IconButton(
@@ -596,7 +594,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
         if (_lyricsTrackId != mediaItem.id) {
           _lyricsTrackId = mediaItem.id;
           _lyricsOffsetMs = 0;
-          _lastActiveLine = -2;
         }
 
         return FutureBuilder<LyricsDto?>(
@@ -611,7 +608,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 (lyrics.lines.isEmpty && (lyrics.plain ?? '').isEmpty)) {
               return _buildNoLyrics(context);
             }
-            if (!lyrics.synced) {
+            if (!lyrics.synced || lyrics.lines.isEmpty) {
               return _buildPlainLyrics(context, lyrics);
             }
             return _buildSyncedLyrics(context, lyrics, state!);
@@ -672,26 +669,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
   ) {
     final offset = Duration(milliseconds: _lyricsOffsetMs);
     final active = LyricsController.activeLine(lyrics, state.position + offset);
-    if (active != _lastActiveLine) {
-      _lastActiveLine = active;
-      if (active >= 0) {
-        // Keep the line being sung visible without a fixed line height.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final lineContext = _activeLineKey.currentContext;
-          if (lineContext != null) {
-            Scrollable.ensureVisible(
-              lineContext,
-              duration: MediaQuery.disableAnimationsOf(lineContext)
-                  ? Duration.zero : const Duration(milliseconds: 250),
-              curve: Curves.easeOut,
-              alignment: 0.4,
-            );
-          }
-        });
-      }
-    }
-
-    final theme = Theme.of(context);
     return Column(
       children: [
         _buildLyricsSource(context, lyrics.source),
@@ -705,35 +682,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             icon: const Icon(Icons.add)),
         ]),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(SpacingTokens.xl),
-            itemCount: lyrics.lines.length,
-            itemBuilder: (context, index) {
-              final line = lyrics.lines[index];
-              final isActive = index == active;
-              return Padding(
-                key: isActive ? _activeLineKey : null,
-                padding: const EdgeInsets.symmetric(vertical: SpacingTokens.sm),
-                child: InkWell(
-                  onTap: () => playerController.seek(Duration(milliseconds:
-                      (line.startMs - _lyricsOffsetMs).clamp(0, state.duration.inMilliseconds > 0
-                          ? state.duration.inMilliseconds : 0x7fffffff))),
-                  child: Text(
-                  line.text.trim().isEmpty ? '• • •' : line.text,
-                  textAlign: TextAlign.start,
-                  style: TypographyTokens.bodyLarge.copyWith(
-                    height: 1.5,
-                    fontSize: _lyricsExpanded ? 30 : 20,
-                    fontWeight: FontWeight.w700,
-                    color: isActive
-                        ? theme.colorScheme.onSurface
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                  ),
-                ),
-              );
-            },
-          ),
+          child: SyncedLyricsLines(lines: lyrics.lines, active: active, expanded: _lyricsExpanded,
+            onLineTap: (line) => playerController.seek(Duration(milliseconds:
+              (line.startMs - _lyricsOffsetMs).clamp(0, state.duration.inMilliseconds > 0
+                  ? state.duration.inMilliseconds : 0x7fffffff)))),
         ),
       ],
     );

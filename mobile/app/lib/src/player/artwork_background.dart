@@ -45,6 +45,9 @@ class _AdaptiveArtworkBackgroundState extends State<AdaptiveArtworkBackground>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final base = theme.scaffoldBackgroundColor;
+    if (MediaQuery.highContrastOf(context)) {
+      return ColoredBox(color: base, child: widget.child);
+    }
     final tint = Color.lerp(base, widget.accent, theme.brightness == Brightness.dark ? .36 : .22)!;
     return Stack(fit: StackFit.expand, children: [
       ColoredBox(color: base),

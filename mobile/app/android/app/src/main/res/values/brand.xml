@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Sonelix</string>
+    <color name="brand_midnight">#10101D</color>
+</resources>

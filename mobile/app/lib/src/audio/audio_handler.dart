@@ -96,7 +96,8 @@ Future<void> initPlayerController() async {
     builder: () => PlayerAudioHandler(ctrl),
     config: const audio_service.AudioServiceConfig(
       androidNotificationChannelId: 'dev.ytmrs.ytm_mobile.playback',
-      androidNotificationChannelName: 'Playback',
+      androidNotificationChannelName: 'Sonelix',
+      androidNotificationIcon: 'drawable/ic_notification',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
     ),

@@ -65,7 +65,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 SliverToBoxAdapter(child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
                   child: Row(children: [
-                    Expanded(child: Semantics(header: true, child: Text(
+                      Image.asset('assets/brand/signal.png', width: 44, height: 44, semanticLabel: 'Sonelix'),
+                      const SizedBox(width: 8),
+                      Expanded(child: Semantics(header: true, child: Text(
                       tr(context, 'settings-home'),
                       style: Theme.of(context).textTheme.headlineLarge?.copyWith(
                         fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2),

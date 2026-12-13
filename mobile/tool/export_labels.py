@@ -5,6 +5,7 @@ import re
 
 root = Path(__file__).resolve().parents[2]
 keys = {
+    "mobile-brand-tagline", "mobile-brand-credit",
     "mobile-animated-artwork",
     "mobile-translucency", "mobile-reduce-motion", "settings-playback", "settings-appearance",
     "ui-theme", "settings-general", "settings-about",

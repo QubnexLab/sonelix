@@ -77,7 +77,7 @@ class _YtmAppState extends State<YtmApp> {
       animation: _themeController,
       builder: (context, child) {
         return MaterialApp(
-          title: 'ytm-rs',
+          title: 'Sonelix',
           builder: (context, child) {
             final media = MediaQuery.of(context);
             return MediaQuery(data: media.copyWith(
@@ -98,7 +98,7 @@ class _YtmAppState extends State<YtmApp> {
           supportedLocales: supportedCatalogLocales,
           home: _themeController.initialized && _engineReady
               ? _buildAppShell()
-              : _buildLoadingScreen(),
+                : Builder(builder: _buildLoadingScreen),
         );
       },
     );
@@ -115,16 +115,23 @@ class _YtmAppState extends State<YtmApp> {
     }
   }
 
-  Widget _buildLoadingScreen() {
+  Widget _buildLoadingScreen(BuildContext context) {
     return Scaffold(
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_engineError == null) const CircularProgressIndicator(),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: .9, end: 1),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero : const Duration(milliseconds: 240),
+              builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+              child: Image.asset('assets/brand/signal.png', width: 96, height: 96,
+                  semanticLabel: 'Sonelix'),
+            ),
             const SizedBox(height: SpacingTokens.lg),
             Text(
-              _engineError ?? 'Loading ytm-rs...',
+              _engineError ?? tr(context, 'mobile-brand-tagline'),
               style: TypographyTokens.bodyLarge,
             ),
             if (_engineError != null) ...[

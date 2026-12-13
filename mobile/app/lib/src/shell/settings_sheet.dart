@@ -120,7 +120,7 @@ void showSettingsSheet(BuildContext context) {
                   runSpacing: SpacingTokens.sm,
                   children: controller.availableThemeNames.map((name) {
                     return ChoiceChip(
-                      label: Text(name),
+                      label: Text(name == 'YTM-RS' ? 'Classic' : name),
                       selected: controller.currentThemeName == name,
                       onSelected: (_) => controller.setTheme(name),
                     );
@@ -165,10 +165,11 @@ void showSettingsSheet(BuildContext context) {
                 _SettingsGroup(title: tr(context, 'settings-general'), children: [
                   ListTile(leading: const Icon(Icons.info_outline),
                     title: Text(tr(context, 'settings-about')),
-                    subtitle: const Text('ytm-rs · GPL-3.0-only'),
-                    onTap: () => showAboutDialog(context: context, applicationName: 'ytm-rs',
+                    subtitle: const Text('Sonelix · QubnexLab'),
+                    onTap: () => showAboutDialog(context: context, applicationName: 'Sonelix',
                       applicationLegalese: 'GPL-3.0-only',
-                      children: const [SelectableText('https://github.com/grapedjuice/ytm-rs')])),
+                      children: [Text(tr(context, 'mobile-brand-credit')),
+                        const SelectableText('https://github.com/grapedjuice/ytm-rs')])),
                 ]),
               ],
             ),

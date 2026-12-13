@@ -23,3 +23,5 @@ mobile-lyrics-later = Show lyrics later
 mobile-translucency = Translucent controls
 mobile-reduce-motion = Reduce motion
 mobile-animated-artwork = Animate artwork background
+mobile-brand-tagline = Feel every beat.
+mobile-brand-credit = Sonelix is an independent mobile fork of ytm-rs by QubnexLab. Not affiliated with Apple or YouTube.

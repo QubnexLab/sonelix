@@ -19,7 +19,8 @@ try {
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (!$signer) { throw 'Install Android SDK Build Tools.' }
     $null = New-Item -ItemType Directory -Force $output
-    $flags = @('--no-pub', '--release', '--target-platform', 'android-arm64,android-x64', '--split-debug-info=build/symbols')
+    # Let Flutter regenerate the release registrant after debug integration tests.
+    $flags = @('--release', '--target-platform', 'android-arm64,android-x64', '--split-debug-info=build/symbols')
     $artifacts = foreach ($kind in 'universal', 'split', 'bundle') {
         switch ($kind) {
             universal {

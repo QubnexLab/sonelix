@@ -18,6 +18,18 @@ def pcm_levels(samples):
     return tuple(20 * math.log10(level) if level else None for level in (peak, rms))
 
 
+def fixture_band_rms_dbfs(samples, rate):
+    """Measure 437–443 Hz for the calibrated 440 Hz FLAC; average channel powers."""
+    window = np.hanning(len(samples))
+    spectrum = np.fft.rfft(samples * window[:, None], axis=0)
+    frequencies = np.fft.rfftfreq(len(samples), 1 / rate)
+    band = spectrum[(frequencies >= 437) & (frequencies <= 443)]
+    # One-sided Parseval sum, corrected for the Hann window's mean square.
+    power = 2 * np.square(np.abs(band)).sum(axis=0).mean()
+    power /= len(samples) * np.dot(window, window)
+    return 10 * math.log10(power) if power else None
+
+
 def main():
     import soundcard as sc
 
@@ -48,6 +60,7 @@ def main():
                 "endpoint_id": device.id, "default_endpoint_id": sc.default_speaker().id,
                 "sample_rate": rate, "frames": len(samples), "channels": samples.shape[1],
                 "peak_dbfs": peak, "rms_dbfs": rms,
+                "fixture_band_rms_dbfs": fixture_band_rms_dbfs(samples, rate),
                 "capture_warnings": [str(issue.message) for issue in issues],
             }), flush=True)
 

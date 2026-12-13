@@ -47,6 +47,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Device tests must not replace the signed app or its document grants.
+            applicationIdSuffix = ".debug"
+        }
         release {
             signingConfig = if (hasReleaseKey) {
                 signingConfigs.getByName("release")

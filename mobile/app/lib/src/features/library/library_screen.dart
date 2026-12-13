@@ -44,15 +44,15 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _wasSignedIn = AuthController.instance.signedIn;
     AuthController.instance.addListener(_onAuthChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _controller.load();
+      if (mounted && _wasSignedIn) _controller.load();
     });
   }
 
   void _onAuthChanged() {
     final signedIn = AuthController.instance.signedIn;
     if (signedIn == _wasSignedIn) return;
-    _wasSignedIn = signedIn;
-    _controller.load();
+    setState(() => _wasSignedIn = signedIn);
+    if (signedIn) _controller.load();
   }
 
   void _onTabChanged() {
@@ -97,6 +97,8 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
       body: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
+          // The document catalog is available without an account or a network.
+          if (!_wasSignedIn) return _buildSignedOutState();
           if (_controller.loading && !_controller.hasData) {
             return const Center(child: CircularProgressIndicator());
           }

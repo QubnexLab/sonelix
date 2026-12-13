@@ -73,6 +73,7 @@ const labels = <String, Map<String, String>>{
     "mobile-reduce-motion": "Reduce motion",
     "mobile-search-hint": "Songs, artists, albums, and playlists",
     "mobile-see-all": "See all",
+    "mobile-theme-classic": "Classic",
     "mobile-translucency": "Translucent controls",
     "nav-clear-search": "Clear search",
     "nav-library": "Library",

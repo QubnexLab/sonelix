@@ -120,7 +120,7 @@ void showSettingsSheet(BuildContext context) {
                   runSpacing: SpacingTokens.sm,
                   children: controller.availableThemeNames.map((name) {
                     return ChoiceChip(
-                      label: Text(name == 'YTM-RS' ? 'Classic' : name),
+                      label: Text(name == 'YTM-RS' ? tr(context, 'mobile-theme-classic') : name),
                       selected: controller.currentThemeName == name,
                       onSelected: (_) => controller.setTheme(name),
                     );

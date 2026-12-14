@@ -445,26 +445,30 @@ class PlayerController extends ChangeNotifier {
     if (prefs == null) return;
     final speed = prefs.getDouble(_speedKey);
     if (speed != null && speed >= 0.5 && speed <= 2.0) {
-      await _player.setSpeed(speed);
+      try { await _player.setSpeed(speed); } catch (_) {}
     }
     if (normalizationSupported) {
-      final norm = prefs.getBool(_normalizationKey) ?? false;
-      await _androidLoudnessEnhancer.setEnabled(norm);
+      try {
+        final norm = prefs.getBool(_normalizationKey) ?? false;
+        await _androidLoudnessEnhancer.setEnabled(norm).timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // Loudness enhancer unavailable on this device.
+      }
     }
     if (equalizerSupported) {
-      final eqEnabled = prefs.getBool(_eqEnabledKey) ?? false;
-      await _androidEqualizer.setEnabled(eqEnabled);
       try {
-        final params = await _androidEqualizer.parameters;
+        final eqEnabled = prefs.getBool(_eqEnabledKey) ?? false;
+        await _androidEqualizer.setEnabled(eqEnabled).timeout(const Duration(seconds: 2));
+        final params = await _androidEqualizer.parameters.timeout(const Duration(seconds: 2));
         for (var i = 0; i < params.bands.length; i++) {
           final gain = prefs.getDouble('$_eqBandPrefix$i');
           if (gain != null) {
             final clamped = gain.clamp(params.minDecibels, params.maxDecibels).toDouble();
-            await params.bands[i].setGain(clamped);
+            await params.bands[i].setGain(clamped).timeout(const Duration(seconds: 2));
           }
         }
       } catch (_) {
-        // Equalizer parameters unavailable on this device.
+        // Equalizer unavailable on this device.
       }
     }
   }

@@ -63,19 +63,55 @@ class ListeningHistoryStore {
     stats['totalPlays'] = ((stats['totalPlays'] as num?) ?? 0).toInt() + 1;
     final byDay = (stats['byDay'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     byDay[day] = ((byDay[day] as num?) ?? 0).toInt() + 1;
-    // keep last 120 days
     final keys = byDay.keys.toList()..sort();
     while (keys.length > 120) { byDay.remove(keys.removeAt(0)); }
     stats['byDay'] = byDay;
     final byTrack = (stats['byTrack'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     byTrack[entry.id] = ((byTrack[entry.id] as num?) ?? 0).toInt() + 1;
-    // cap track stats
     if (byTrack.length > 500) {
       final sorted = byTrack.entries.toList()..sort((a,b)=>((a.value as num).toInt()).compareTo((b.value as num).toInt()));
       for (final e in sorted.take(byTrack.length - 500)) { byTrack.remove(e.key); }
     }
     stats['byTrack'] = byTrack;
     await prefs.setString(statsKey, jsonEncode(stats));
+  }
+
+  Future<void> addListeningDurationMs(int deltaMs, {DateTime? at}) async {
+    if (deltaMs <= 0) return;
+    final stats = loadStats();
+    final when = at ?? DateTime.now();
+    final day = when.toIso8601String().substring(0, 10);
+    stats['totalDurationMs'] = ((stats['totalDurationMs'] as num?) ?? 0).toInt() + deltaMs;
+    final durByDay = (stats['durationByDay'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    durByDay[day] = ((durByDay[day] as num?) ?? 0).toInt() + deltaMs;
+    final keys = durByDay.keys.toList()..sort();
+    while (keys.length > 120) { durByDay.remove(keys.removeAt(0)); }
+    stats['durationByDay'] = durByDay;
+    await prefs.setString(statsKey, jsonEncode(stats));
+  }
+
+  Map<String, int> playsByDay({int days = 30}) {
+    final stats = loadStats();
+    final byDay = (stats['byDay'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final now = DateTime.now();
+    final out = <String,int>{};
+    for (int i = days - 1; i >= 0; i--) {
+      final d = DateTime(now.year, now.month, now.day).subtract(Duration(days: i)).toIso8601String().substring(0,10);
+      out[d] = ((byDay[d] as num?) ?? 0).toInt();
+    }
+    return out;
+  }
+
+  Map<String, int> durationByDay({int days = 30}) {
+    final stats = loadStats();
+    final byDay = (stats['durationByDay'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final now = DateTime.now();
+    final out = <String,int>{};
+    for (int i = days - 1; i >= 0; i--) {
+      final d = DateTime(now.year, now.month, now.day).subtract(Duration(days: i)).toIso8601String().substring(0,10);
+      out[d] = ((byDay[d] as num?) ?? 0).toInt();
+    }
+    return out;
   }
 
   Map<String, dynamic> loadStats() {

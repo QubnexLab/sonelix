@@ -299,6 +299,7 @@ class PlayerController extends ChangeNotifier {
 
   String? _historyRecordedId;
   DateTime? _playStartedAt;
+  DateTime? _playingSince;
   double get speed => _player.speed;
   Stream<double> get speedStream => _player.speedStream;
 
@@ -444,6 +445,18 @@ class PlayerController extends ChangeNotifier {
 
   // ---- Init ----------------------------------------------------------------
 
+  Future<void> _flushListeningDuration() async {
+    final started = _playingSince;
+    final prefs = _preferences;
+    _playingSince = null;
+    if (started == null || prefs == null) return;
+    final delta = DateTime.now().difference(started).inMilliseconds;
+    if (delta < 1000) return;
+    try {
+      await ListeningHistoryStore(prefs).addListeningDurationMs(delta);
+    } catch (_) {}
+  }
+
   Future<void> _recordHistoryIfNeeded() async {
     final item = currentMediaItem;
     final prefs = _preferences;
@@ -545,10 +558,23 @@ class PlayerController extends ChangeNotifier {
     _playingSubscription = _player.playingStream.distinct().listen((value) {
       _checkpointTimer?.cancel();
       if (value) {
-        _checkpointTimer = Timer.periodic(const Duration(seconds: 15), (_) => _saveQueue());
+        _playingSince ??= DateTime.now();
+        _checkpointTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+          _saveQueue();
+          final since = _playingSince;
+          if (since != null) {
+            _playingSince = DateTime.now();
+            final delta = DateTime.now().difference(since).inMilliseconds;
+            if (delta > 0) {
+              final prefs = _preferences;
+              if (prefs != null) unawaited(ListeningHistoryStore(prefs).addListeningDurationMs(delta));
+            }
+          }
+        });
         unawaited(_recordHistoryIfNeeded());
-      } else if (!_loadingSource) {
-        _saveQueue();
+      } else {
+        unawaited(_flushListeningDuration());
+        if (!_loadingSource) _saveQueue();
       }
       _trace('playing_changed=$value');
       _emitState();
@@ -584,6 +610,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _onTrackCompleted() {
+    _historyRecordedId = null;
     if (segment.end != null && playing) {
       unawaited(_returnToLoopStart());
       return;
@@ -860,6 +887,15 @@ class PlayerController extends ChangeNotifier {
       tracks.map(MediaItem.fromTrack).toList(),
       startIndex,
     );
+    await _playCurrent();
+  }
+
+  Future<void> playLocalMediaId(String id, String title) async {
+    final uri = Uri.parse(id);
+    final item = uri.scheme == 'content'
+        ? MediaItem.fromDocument(id, title)
+        : MediaItem.fromLocalFile(uri.toFilePath(), title);
+    _queueState.setAll([item], 0);
     await _playCurrent();
   }
 

@@ -32,6 +32,7 @@ class ListeningHistoryEntry {
 
 class ListeningHistoryStore {
   static const key = 'sonelix_listening_history_v1';
+  static const statsKey = 'sonelix_listening_stats_v1';
   static const maxItems = 200;
   final SharedPreferences prefs;
   ListeningHistoryStore(this.prefs);
@@ -53,7 +54,58 @@ class ListeningHistoryStore {
     items.insert(0, entry);
     if (items.length > maxItems) items.removeRange(maxItems, items.length);
     await prefs.setString(key, jsonEncode(items.map((e) => e.toJson()).toList()));
+    await _recordPlayEvent(entry);
   }
 
-  Future<void> clear() => prefs.remove(key);
+  Future<void> _recordPlayEvent(ListeningHistoryEntry entry) async {
+    final stats = loadStats();
+    final day = DateTime.fromMillisecondsSinceEpoch(entry.playedAtMs).toIso8601String().substring(0, 10);
+    stats['totalPlays'] = ((stats['totalPlays'] as num?) ?? 0).toInt() + 1;
+    final byDay = (stats['byDay'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    byDay[day] = ((byDay[day] as num?) ?? 0).toInt() + 1;
+    // keep last 120 days
+    final keys = byDay.keys.toList()..sort();
+    while (keys.length > 120) { byDay.remove(keys.removeAt(0)); }
+    stats['byDay'] = byDay;
+    final byTrack = (stats['byTrack'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    byTrack[entry.id] = ((byTrack[entry.id] as num?) ?? 0).toInt() + 1;
+    // cap track stats
+    if (byTrack.length > 500) {
+      final sorted = byTrack.entries.toList()..sort((a,b)=>((a.value as num).toInt()).compareTo((b.value as num).toInt()));
+      for (final e in sorted.take(byTrack.length - 500)) { byTrack.remove(e.key); }
+    }
+    stats['byTrack'] = byTrack;
+    await prefs.setString(statsKey, jsonEncode(stats));
+  }
+
+  Map<String, dynamic> loadStats() {
+    final raw = prefs.getString(statsKey);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try { return (jsonDecode(raw) as Map).cast<String, dynamic>(); } catch (_) { return <String, dynamic>{}; }
+  }
+
+  Future<void> clear() async {
+    await prefs.remove(key);
+    await prefs.remove(statsKey);
+  }
+
+  Map<String, dynamic> exportJson() => {
+    'version': 1,
+    'exportedAtMs': DateTime.now().millisecondsSinceEpoch,
+    'history': load().map((e) => e.toJson()).toList(),
+    'stats': loadStats(),
+  };
+
+  Future<bool> importJson(Map<String, dynamic> payload) async {
+    try {
+      final history = (payload['history'] as List?) ?? [];
+      final items = history.map(ListeningHistoryEntry.fromJson).whereType<ListeningHistoryEntry>().take(maxItems).toList();
+      await prefs.setString(key, jsonEncode(items.map((e)=>e.toJson()).toList()));
+      final stats = payload['stats'];
+      if (stats is Map) await prefs.setString(statsKey, jsonEncode(Map<String, dynamic>.from(stats)));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

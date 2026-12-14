@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../data/models.dart';
+import '../data/listening_history.dart';
 import 'media_item.dart';
 import 'queue_state.dart';
 import 'queue_checkpoint.dart';
@@ -295,6 +296,9 @@ class PlayerController extends ChangeNotifier {
   bool _playWhenReady = false;
   Timer? _sleepTimer;
   final ValueNotifier<Duration?> sleepAfter = ValueNotifier(null);
+
+  String? _historyRecordedId;
+  DateTime? _playStartedAt;
   double get speed => _player.speed;
   Stream<double> get speedStream => _player.speedStream;
 
@@ -440,6 +444,26 @@ class PlayerController extends ChangeNotifier {
 
   // ---- Init ----------------------------------------------------------------
 
+  Future<void> _recordHistoryIfNeeded() async {
+    final item = currentMediaItem;
+    final prefs = _preferences;
+    if (item == null || prefs == null) return;
+    if (_historyRecordedId == item.id && _playStartedAt != null) return;
+    _historyRecordedId = item.id;
+    _playStartedAt = DateTime.now();
+    try {
+      final store = ListeningHistoryStore(prefs);
+      await store.record(ListeningHistoryEntry(
+        id: item.id,
+        title: item.title,
+        subtitle: item.artist ?? '',
+        artworkUrl: item.artUri?.toString(),
+        source: item.localFile != null ? 'local' : 'remote',
+        playedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ));
+    } catch (_) {}
+  }
+
   Future<void> _restoreAudioSettings() async {
     final prefs = _preferences;
     if (prefs == null) return;
@@ -522,6 +546,7 @@ class PlayerController extends ChangeNotifier {
       _checkpointTimer?.cancel();
       if (value) {
         _checkpointTimer = Timer.periodic(const Duration(seconds: 15), (_) => _saveQueue());
+        unawaited(_recordHistoryIfNeeded());
       } else if (!_loadingSource) {
         _saveQueue();
       }

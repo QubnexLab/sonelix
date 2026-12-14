@@ -2,9 +2,12 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../audio/audio_handler.dart';
 import '../../data/data_barrel.dart';
+import '../../data/listening_history.dart';
+import '../../data/models.dart' as m;
 import '../../features/collection/collection_barrel.dart';
 import '../../player/player_barrel.dart';
 import '../../localization/labels.dart';
@@ -23,6 +26,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final HomeController _controller;
   late bool _wasSignedIn;
+  Future<List<ListeningHistoryEntry>>? _recentFuture;
 
   @override
   void initState() {
@@ -30,9 +34,20 @@ class _HomeScreenState extends State<HomeScreen> {
     _controller = HomeController();
     _wasSignedIn = AuthController.instance.signedIn;
     AuthController.instance.addListener(_onAuthChanged);
+    _recentFuture = _loadRecent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.load();
     });
+  }
+
+  Future<List<ListeningHistoryEntry>> _loadRecent() async {
+    final prefs = await SharedPreferences.getInstance();
+    return ListeningHistoryStore(prefs).load().take(12).toList();
+  }
+
+  Future<void> _refreshAll() async {
+    setState(() { _recentFuture = _loadRecent(); });
+    await _controller.refresh();
   }
 
   void _onAuthChanged() {
@@ -59,7 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final shelves = _controller.homePage?.shelves.where((shelf) =>
               shelf.isSongRows ? shelf.tracks.isNotEmpty : shelf.cards.isNotEmpty).toList() ?? <Shelf>[];
           return RefreshIndicator(
-            onRefresh: () => _controller.refresh(),
+            onRefresh: _refreshAll,
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(child: Padding(
@@ -82,6 +97,58 @@ class _HomeScreenState extends State<HomeScreen> {
                   SliverToBoxAdapter(
                     child: _buildChipsSection(_controller),
                   ),
+
+                SliverToBoxAdapter(
+                  child: FutureBuilder<List<ListeningHistoryEntry>>(
+                    future: _recentFuture,
+                    builder: (context, snap) {
+                      final items = snap.data ?? const <ListeningHistoryEntry>[];
+                      if (items.isEmpty) return const SizedBox.shrink();
+                      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          child: Text('Recently played', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                        ),
+                        SizedBox(
+                          height: 190,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            scrollDirection: Axis.horizontal,
+                            itemCount: items.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 12),
+                            itemBuilder: (context, i) {
+                              final e = items[i];
+                              return InkWell(
+                                onTap: () {
+                                  if (e.source == 'local') {
+                                    // Local files need SAF permission; open via library.
+                                    return;
+                                  }
+                                  playerController.playTrack(m.Track(
+                                    id: e.id,
+                                    title: e.title,
+                                    artists: [m.Link(name: e.subtitle, id: '')],
+                                    thumbs: e.artworkUrl != null && e.artworkUrl!.isNotEmpty
+                                        ? [m.Thumb(url: e.artworkUrl!, width: 0, height: 0)]
+                                        : const [],
+                                  ));
+                                },
+                                child: SizedBox(width: 132, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  ClipRRect(borderRadius: BorderRadius.circular(12), child: e.artworkUrl != null && e.artworkUrl!.isNotEmpty
+                                    ? Image.network(e.artworkUrl!, width: 132, height: 132, fit: BoxFit.cover, errorBuilder: (context, error, stackTrace) => _fallbackArt(context))
+                                    : _fallbackArt(context)),
+                                  const SizedBox(height: 8),
+                                  Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                                  Text(e.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                                ])),
+                              );
+                            },
+                          ),
+                        ),
+                      ]);
+                    },
+                  ),
+                ),
 
                 // Shelves
                 if (_controller.loading && !_controller.hasData)
@@ -128,6 +195,10 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
     );
+  }
+
+  Widget _fallbackArt(BuildContext context) {
+    return Container(width: 132, height: 132, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.music_note));
   }
 
   Widget _buildChipsSection(HomeController controller) {

@@ -8,6 +8,19 @@ import 'tokens.dart';
 import 'palettes.dart';
 import 'theme_controller.dart';
 
+/// Keep system-bar icons readable even on screens without an AppBar.
+SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
+  final icons = theme.brightness == Brightness.light
+      ? Brightness.dark : Brightness.light;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarBrightness: theme.brightness,
+    statusBarIconBrightness: icons,
+    systemNavigationBarColor: theme.scaffoldBackgroundColor,
+    systemNavigationBarIconBrightness: icons,
+  );
+}
+
 /// Build the [ThemeData] for the given [ThemePalette] and [Brightness].
 ThemeData buildTheme(ThemePalette palette, Brightness brightness) {
   final scheme = brightness == Brightness.light

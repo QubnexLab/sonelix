@@ -4,6 +4,7 @@ library;
 import 'localization/labels.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:path_provider/path_provider.dart';
@@ -81,9 +82,12 @@ class _YtmAppState extends State<YtmApp> {
           title: 'Sonelix',
           builder: (context, child) {
             final media = MediaQuery.of(context);
-            return MediaQuery(data: media.copyWith(
-              disableAnimations: media.disableAnimations || _themeController.reduceMotion,
-            ), child: child!);
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: sonelixSystemUiOverlay(Theme.of(context)),
+              child: MediaQuery(data: media.copyWith(
+                disableAnimations: media.disableAnimations || _themeController.reduceMotion,
+              ), child: child!),
+            );
           },
           themeAnimationDuration: _themeController.reduceMotion
               ? Duration.zero : const Duration(milliseconds: 200),

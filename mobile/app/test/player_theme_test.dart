@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ytm_mobile/src/theme/palettes.dart';
+import 'package:ytm_mobile/src/theme/theme.dart';
 
 void main() {
   test('player presets retain upstream cover and caption differences', () {
@@ -9,6 +10,17 @@ void main() {
     expect(kFluentPalette.coverRadius, 8);
     expect(kSpicyPalette.titleSize, greaterThan(kYtmRsPalette.titleSize));
     expect(kClassicPalette.gradientAcross, isTrue);
+  });
+
+  test('system bars contrast with the app surface in both modes', () {
+    for (final brightness in Brightness.values) {
+      final theme = buildTheme(kStudioPalette, brightness);
+      final style = sonelixSystemUiOverlay(theme);
+      final icons = brightness == Brightness.light ? Brightness.dark : Brightness.light;
+      expect(style.statusBarIconBrightness, icons);
+      expect(style.systemNavigationBarIconBrightness, icons);
+      expect(style.systemNavigationBarColor, theme.scaffoldBackgroundColor);
+    }
   });
 
   test('primary button text meets normal-text contrast in both modes', () {

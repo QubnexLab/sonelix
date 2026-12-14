@@ -14,6 +14,7 @@ import 'shell/destination_stack.dart';
 import 'data/data_barrel.dart';
 import 'audio/audio_handler.dart';
 import 'features/home/home_barrel.dart';
+import 'features/explore/explore_screen.dart';
 import 'features/search/search_barrel.dart';
 import 'features/library/library_barrel.dart';
 import 'player/mini_player.dart';
@@ -174,6 +175,8 @@ class _YtmAppState extends State<YtmApp> {
         return const SearchScreen();
       case AppDestination.library:
         return const LibraryScreen();
+      case AppDestination.explore:
+        return const ExploreScreen();
     }
   }
 

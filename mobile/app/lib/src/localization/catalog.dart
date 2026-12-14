@@ -53,6 +53,8 @@ const labels = <String, Map<String, String>>{
     "mobile-catalog-error": "Could not save the local library.",
     "mobile-clear-recent": "Clear recent searches",
     "mobile-clear-segment": "Clear A–B loop",
+    "mobile-explore": "Explore",
+    "mobile-explore-empty": "No moods or genres are available right now.",
     "mobile-find-local": "Search your music",
     "mobile-library-intro": "Choose audio files from your device to start your library.",
     "mobile-library-sort": "Sort music",

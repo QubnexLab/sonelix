@@ -239,10 +239,10 @@ const List<ThemePalette> kAllPalettes = [
 
 const kStudioPalette = ThemePalette(
   name: 'ytm-rs Studio',
-  seedLight: Color(0xfffa2d48), seedDark: Color(0xffff375f),
-  primaryLight: Color(0xffbf183e), primaryDark: Color(0xffff6688),
-  surfaceLight: Color(0xffffffff), surfaceDark: Color(0xff1c1c1e),
-  backgroundLight: Color(0xffffffff), backgroundDark: Color(0xff000000),
+  seedLight: Color(0xff794dc4), seedDark: Color(0xffa78bfa),
+  primaryLight: Color(0xffa72857), primaryDark: Color(0xffff87aa),
+  surfaceLight: Color(0xffffffff), surfaceDark: Color(0xff201f31),
+  backgroundLight: Color(0xfff7f7fa), backgroundDark: Color(0xff10101d),
   titleSize: 25, artistSize: 17, titleAlignment: TextAlign.start,
   coverRadius: 16, coverMaxSize: 400, coverShadow: .24,
 );

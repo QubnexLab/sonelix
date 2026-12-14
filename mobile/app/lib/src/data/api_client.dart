@@ -199,7 +199,7 @@ class YtmApiClient {
   Future<ApiResult<List<MoodGroupDto>>> moods({bool auth = false}) async {
     try {
       final response = await _engine.invoke('moods', {'auth': auth});
-      final groups = (response as List?)
+      final groups = (response['value'] as List?)
               ?.map((e) => MoodGroupDto.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [];

@@ -65,12 +65,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 SliverToBoxAdapter(child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
                   child: Row(children: [
-                      Image.asset('assets/brand/signal.png', width: 44, height: 44, semanticLabel: 'Sonelix'),
+                      Image.asset('assets/brand/signal.png', width: 36, height: 36, semanticLabel: 'Sonelix'),
                       const SizedBox(width: 8),
                       Expanded(child: Semantics(header: true, child: Text(
                       tr(context, 'settings-home'),
                       style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                        fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2),
+                        fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.7),
                     ))),
                     IconButton(icon: const Icon(Icons.tune_rounded),
                         tooltip: tr(context, 'settings-title'),
@@ -142,6 +142,11 @@ class _HomeScreenState extends State<HomeScreen> {
         itemBuilder: (context, index) {
           final chip = chips[index];
           return FilterChip(
+            shape: const StadiumBorder(),
+            side: MediaQuery.highContrastOf(context)
+                ? BorderSide(color: Theme.of(context).colorScheme.onSurface)
+                : BorderSide.none,
+            backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: .08),
             label: Text(chip.title),
             selected: chip.selected,
             onSelected: (_) {

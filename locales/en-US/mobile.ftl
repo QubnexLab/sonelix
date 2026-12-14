@@ -24,5 +24,7 @@ mobile-translucency = Translucent controls
 mobile-reduce-motion = Reduce motion
 mobile-animated-artwork = Animate artwork background
 mobile-brand-tagline = Feel every beat.
+mobile-explore = Explore
+mobile-explore-empty = No moods or genres are available right now.
 mobile-theme-classic = Classic
 mobile-brand-credit = Sonelix is an independent mobile fork of ytm-rs by QubnexLab. Not affiliated with Apple or YouTube.

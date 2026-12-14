@@ -1,0 +1,11 @@
+<resources>
+    <!-- The native launch surface is midnight in both system themes. -->
+    <style name="SonelixLaunchBase" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/brand_midnight</item>
+        <item name="android:navigationBarColor">@color/brand_midnight</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+</resources>

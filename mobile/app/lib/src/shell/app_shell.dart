@@ -15,7 +15,8 @@ import 'settings_sheet.dart';
 enum AppDestination {
   home(0, 'settings-home', Icons.home_outlined, Icons.home),
   search(1, 'settings-search', Icons.search_outlined, Icons.search),
-  library(2, 'nav-library', Icons.queue_music_outlined, Icons.queue_music);
+  library(2, 'nav-library', Icons.queue_music_outlined, Icons.queue_music),
+  explore(3, 'mobile-explore', Icons.explore_outlined, Icons.explore);
 
   const AppDestination(this.destinationIndex, this.label, this.icon, this.selectedIcon);
 

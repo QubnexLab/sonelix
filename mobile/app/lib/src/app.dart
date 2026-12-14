@@ -53,13 +53,28 @@ class _YtmAppState extends State<YtmApp> {
   Future<void> _initializeEngine() async {
     if (_engineInitializing) return; // guard against double call
     _engineInitializing = true;
+    final total = Stopwatch()..start();
+    final core = Stopwatch()..start();
+    final player = Stopwatch()..start();
 
     try {
-      await Future.wait([_initializeCore(), initPlayerController()]);
+      await Future.wait([
+        _initializeCore().whenComplete(() {
+          core.stop();
+          debugPrint('[startup] core_init_ms=${core.elapsedMilliseconds}');
+        }),
+        initPlayerController().whenComplete(() {
+          player.stop();
+          debugPrint('[startup] player_init_ms=${player.elapsedMilliseconds}');
+        }),
+      ]);
       if (mounted) setState(() => _engineReady = true);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[startup] engine_init_error=${e.runtimeType}');
       if (mounted) setState(() => _engineError = 'Could not start the music engine.');
     } finally {
+      total.stop();
+      debugPrint('[startup] engine_init_total_ms=${total.elapsedMilliseconds}');
       _engineInitializing = false;
     }
   }

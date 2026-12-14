@@ -15,10 +15,11 @@ def verify(path):
     prefix = "base/lib/" if path.suffix == ".aab" else "lib/"
     libraries = {}
     with ZipFile(path) as archive:
-        prefix_res = "base/" if path.suffix == ".aab" else ""
-        icon = prefix_res + "res/drawable/ic_notification.xml"
-        if icon not in archive.namelist():
-            raise ValueError(f"{path.name}: media notification resource missing: {icon}")
+        # Android resource-path shortening renames XML files (for example,
+        # res/vO.xml). The resource's stable identity lives in resources.arsc.
+        table = "base/resources.arsc" if path.suffix == ".aab" else "resources.arsc"
+        if b"ic_notification" not in archive.read(table):
+            raise ValueError(f"{path.name}: media notification resource missing: ic_notification")
         for entry in archive.infolist():
             if entry.filename.startswith(prefix) and entry.filename.endswith(".so"):
                 abi, name = entry.filename.removeprefix(prefix).split("/")

@@ -13,9 +13,8 @@ class ReleaseAbiTest(unittest.TestCase):
         path = Path(directory.name) / name
         prefix = "base/lib" if name.endswith(".aab") else "lib"
         with ZipFile(path, "w") as archive:
-            root = "base/" if name.endswith(".aab") else ""
-            if icon:
-                archive.writestr(root + "res/drawable/ic_notification.xml", b"fixture")
+            table = "base/resources.arsc" if name.endswith(".aab") else "resources.arsc"
+            archive.writestr(table, b"ic_notification" if icon else b"other resources")
             for abi, names in libraries.items():
                 for library in names:
                     archive.writestr(f"{prefix}/{abi}/{library}", b"fixture")

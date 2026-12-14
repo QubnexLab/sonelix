@@ -294,10 +294,17 @@ class PlayerController extends ChangeNotifier {
   StreamSubscription<AudioInterruptionEvent>? _interruptionSubscription;
   StreamSubscription<ja.PlayerException>? _errorSubscription;
 
+  final _diagnosticClock = Stopwatch()..start();
+
   void _trace(String event) {
+    final sample = _player.playbackEvent;
     debugPrint('ytm_audio ${DateTime.now().toUtc().toIso8601String()} '
         '$event index=$_currentIndex playing=$playing '
-        'processing=${processingState.name} position_ms=${position.inMilliseconds}');
+        'processing=${processingState.name} position_ms=${position.inMilliseconds} '
+        'event_position_ms=${sample.updatePosition.inMilliseconds} '
+        'event_time_ms=${sample.updateTime.millisecondsSinceEpoch} '
+        'elapsed_ms=${_diagnosticClock.elapsedMilliseconds} '
+        'source_revision=$_sourceRevision speed=$speed');
   }
 
   /// Stream of player state changes.

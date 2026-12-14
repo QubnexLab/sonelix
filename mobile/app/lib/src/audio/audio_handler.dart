@@ -480,7 +480,12 @@ class PlayerController extends ChangeNotifier {
       _queueState.setAll(saved.items, saved.index);
       _resumePosition = saved.position;
     }
-    await _restoreAudioSettings();
+    // Non-blocking: DSP effects are optional and must never block startup.
+    unawaited(_restoreAudioSettings().timeout(const Duration(seconds: 5), onTimeout: () {
+      debugPrint('[ytm_audio] restoreAudioSettings timeout');
+    }).catchError((Object e) {
+      debugPrint('[ytm_audio] restoreAudioSettings error: $e');
+    }));
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     // just_audio handles audio focus and route-loss pauses. Observe these

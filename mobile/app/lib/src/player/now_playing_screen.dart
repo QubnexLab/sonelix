@@ -1066,8 +1066,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                   if (playerController.normalizationSupported)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Volume normalization'),
-                      subtitle: const Text('Reduces loudness differences (device-supported).'),
+                      title: const Text('Loudness enhancement'),
+                      subtitle: const Text('Uses Android LoudnessEnhancer on supported devices. Not track ReplayGain normalization.'),
                       value: playerController.normalizationEnabled,
                       onChanged: (v) async { await playerController.setNormalizationEnabled(v); setLocal(() {}); },
                     ),

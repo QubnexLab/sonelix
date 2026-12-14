@@ -8,6 +8,26 @@ import '../theme/glass.dart';
 import '../audio/audio_handler.dart';
 import 'now_playing_screen.dart';
 
+Route<void> _nowPlayingRoute(BuildContext context) {
+  final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+  return PageRouteBuilder<void>(
+    transitionDuration: reduce ? Duration.zero : const Duration(milliseconds: 320),
+    reverseTransitionDuration: reduce ? Duration.zero : const Duration(milliseconds: 240),
+    pageBuilder: (_, _, _) => const NowPlayingScreen(),
+    transitionsBuilder: (_, animation, _, child) {
+      if (reduce) return child;
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
 /// Mini player widget at the bottom of the screen.
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
@@ -34,16 +54,12 @@ class MiniPlayer extends StatelessWidget {
         return GestureDetector(
           onTap: () {
             if (state.mediaItem != null) {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
-              );
+              Navigator.of(context).push(_nowPlayingRoute(context));
             }
           },
           onVerticalDragEnd: (details) {
             if ((details.primaryVelocity ?? 0) < -300 && state.mediaItem != null) {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
-              );
+              Navigator.of(context).push(_nowPlayingRoute(context));
             }
           },
           child: Padding(

@@ -39,6 +39,8 @@ try {
         if ($LASTEXITCODE) { throw "Flutter $kind build failed ($LASTEXITCODE)." }
         foreach ($file in $files) {
             $source = "build/app/outputs/$file"
+            & python (Join-Path $PSScriptRoot 'tool/check_release_abis.py') $source
+            if ($LASTEXITCODE) { throw "Incomplete or unsupported native ABI: $file" }
             if ($file.EndsWith('.apk')) {
                 & $signer.FullName verify $source
                 if ($LASTEXITCODE) { throw "Signature verification failed: $file" }

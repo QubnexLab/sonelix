@@ -78,6 +78,17 @@ tasks.named("preBuild") {
     dependsOn("copyNativeLibs")
 }
 
+androidComponents.finalizeDsl { configuration ->
+    // Flutter's default universal filter includes ARMv7; transitive JNI libraries
+    // alone would advertise support for an ABI without a playback engine.
+    if (!configuration.splits.abi.isEnable) {
+        configuration.defaultConfig.ndk.abiFilters.apply {
+            clear()
+            addAll(setOf("arm64-v8a", "x86_64"))
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

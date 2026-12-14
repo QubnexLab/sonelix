@@ -7,12 +7,15 @@ from check_release_abis import REQUIRED, verify
 
 
 class ReleaseAbiTest(unittest.TestCase):
-    def archive(self, name, libraries):
+    def archive(self, name, libraries, icon=True):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         path = Path(directory.name) / name
         prefix = "base/lib" if name.endswith(".aab") else "lib"
         with ZipFile(path, "w") as archive:
+            root = "base/" if name.endswith(".aab") else ""
+            if icon:
+                archive.writestr(root + "res/drawable/ic_notification.xml", b"fixture")
             for abi, names in libraries.items():
                 for library in names:
                     archive.writestr(f"{prefix}/{abi}/{library}", b"fixture")
@@ -35,3 +38,9 @@ class ReleaseAbiTest(unittest.TestCase):
     def test_complete_universal_and_split_accepted(self):
         verify(self.archive("app-release.apk", {"arm64-v8a": REQUIRED, "x86_64": REQUIRED}))
         verify(self.archive("app-x86_64-release.apk", {"x86_64": REQUIRED}))
+
+    def test_media_notification_icon_must_survive_release_shrinking(self):
+        for name in ("app-release.apk", "app-release.aab"):
+            path = self.archive(name, {"arm64-v8a": REQUIRED, "x86_64": REQUIRED}, icon=False)
+            with self.assertRaisesRegex(ValueError, "ic_notification"):
+                verify(path)

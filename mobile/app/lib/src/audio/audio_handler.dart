@@ -230,7 +230,26 @@ class PlayerAudioHandler extends audio_service.BaseAudioHandler {
 // ---------------------------------------------------------------------------
 
 class PlayerController extends ChangeNotifier {
-  final ja.AudioPlayer _player = ja.AudioPlayer();
+  PlayerController() : _player = _buildPlayer();
+
+  static ja.AudioPlayer _buildPlayer() {
+    if (Platform.isAndroid) {
+      return ja.AudioPlayer(
+        audioPipeline: ja.AudioPipeline(
+          androidAudioEffects: [
+            _androidLoudnessEnhancer,
+            _androidEqualizer,
+          ],
+        ),
+      );
+    }
+    return ja.AudioPlayer();
+  }
+
+  static final ja.AndroidLoudnessEnhancer _androidLoudnessEnhancer = ja.AndroidLoudnessEnhancer();
+  static final ja.AndroidEqualizer _androidEqualizer = ja.AndroidEqualizer();
+
+  final ja.AudioPlayer _player;
   final QueueState _queueState = QueueState();
   final segment = LoopSegment();
   bool _seekingToLoopStart = false;
@@ -248,6 +267,17 @@ class PlayerController extends ChangeNotifier {
   Timer? _checkpointTimer;
   Future<void> _lastSave = Future.value();
   static const _checkpointKey = 'playback_queue_v1';
+  static const _speedKey = 'audio_speed_v1';
+  static const _normalizationKey = 'audio_normalization_v1';
+  static const _eqEnabledKey = 'audio_eq_enabled_v1';
+  static const _eqPresetKey = 'audio_eq_preset_v1';
+  static const _eqBandPrefix = 'audio_eq_band_';
+
+  bool get normalizationSupported => Platform.isAndroid;
+  bool get equalizerSupported => Platform.isAndroid;
+  bool get normalizationEnabled => _androidLoudnessEnhancer.enabled;
+  bool get equalizerEnabled => _androidEqualizer.enabled;
+  ja.AndroidEqualizer get androidEqualizer => _androidEqualizer;
 
   void _saveQueue() {
     final preferences = _preferences;
@@ -271,17 +301,97 @@ class PlayerController extends ChangeNotifier {
   Future<void> setSpeed(double value) async {
     if (!value.isFinite || value < 0.5 || value > 2.0) return;
     await _player.setSpeed(value);
+    await _preferences?.setDouble(_speedKey, value);
     _emitState();
   }
+
+  Future<void> setNormalizationEnabled(bool enabled) async {
+    if (!normalizationSupported) return;
+    await _androidLoudnessEnhancer.setEnabled(enabled);
+    await _preferences?.setBool(_normalizationKey, enabled);
+    _emitState();
+  }
+
+  Future<void> setEqualizerEnabled(bool enabled) async {
+    if (!equalizerSupported) return;
+    await _androidEqualizer.setEnabled(enabled);
+    await _preferences?.setBool(_eqEnabledKey, enabled);
+    _emitState();
+  }
+
+  Future<void> setEqualizerBandGain(int index, double gainDb) async {
+    if (!equalizerSupported) return;
+    final params = await _androidEqualizer.parameters;
+    final bands = params.bands;
+    if (index < 0 || index >= bands.length) return;
+    final clamped = gainDb.clamp(params.minDecibels, params.maxDecibels).toDouble();
+    await bands[index].setGain(clamped);
+    await _preferences?.setDouble('$_eqBandPrefix$index', clamped);
+    await _preferences?.setString(_eqPresetKey, 'custom');
+    _emitState();
+  }
+
+  Future<void> applyEqualizerPreset(String name) async {
+    if (!equalizerSupported) return;
+    final params = await _androidEqualizer.parameters;
+    final bands = params.bands;
+    final gains = eqPresetGains(name, bands.length, params.minDecibels, params.maxDecibels);
+    for (var i = 0; i < bands.length && i < gains.length; i++) {
+      await bands[i].setGain(gains[i]);
+      await _preferences?.setDouble('$_eqBandPrefix$i', gains[i]);
+    }
+    await _preferences?.setString(_eqPresetKey, name);
+    _emitState();
+  }
+
+  static List<double> eqPresetGains(String name, int count, double min, double max) {
+    List<double> shape(List<double> base) {
+      final out = List<double>.filled(count, 0.0);
+      for (var i = 0; i < count; i++) {
+        final t = count == 1 ? 0.0 : i / (count - 1);
+        final pos = t * (base.length - 1);
+        final lo = pos.floor();
+        final hi = pos.ceil();
+        final v = lo == hi ? base[lo] : base[lo] + (base[hi] - base[lo]) * (pos - lo);
+        out[i] = v.clamp(min, max).toDouble();
+      }
+      return out;
+    }
+    switch (name) {
+      case 'bass':
+        return shape([4.5, 3.0, 1.0, 0.0, -0.5]);
+      case 'vocal':
+        return shape([-1.5, 0.0, 2.5, 3.0, 1.0]);
+      case 'bright':
+        return shape([-1.0, 0.0, 1.0, 2.5, 4.0]);
+      case 'flat':
+      default:
+        return List<double>.filled(count, 0.0);
+    }
+  }
+
+  static const eqPresetNames = ['flat', 'bass', 'vocal', 'bright'];
 
   void setSleepTimer(Duration? delay) {
     _sleepTimer?.cancel();
     sleepAfter.value = delay;
     if (delay == null) return;
-    _sleepTimer = Timer(delay, () {
+    _sleepTimer = Timer(delay, () async {
       sleepAfter.value = null;
-      unawaited(pause(origin: 'sleep_timer'));
+      await _fadeOutAndPause();
     });
+  }
+
+  Future<void> _fadeOutAndPause() async {
+    final startVolume = _player.volume;
+    const steps = 10;
+    for (var i = steps - 1; i >= 0; i--) {
+      if (!playing) break;
+      await _player.setVolume(startVolume * (i / steps));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    await pause(origin: 'sleep_timer');
+    await _player.setVolume(startVolume);
   }
   Duration? _streamDuration;
 
@@ -330,6 +440,35 @@ class PlayerController extends ChangeNotifier {
 
   // ---- Init ----------------------------------------------------------------
 
+  Future<void> _restoreAudioSettings() async {
+    final prefs = _preferences;
+    if (prefs == null) return;
+    final speed = prefs.getDouble(_speedKey);
+    if (speed != null && speed >= 0.5 && speed <= 2.0) {
+      await _player.setSpeed(speed);
+    }
+    if (normalizationSupported) {
+      final norm = prefs.getBool(_normalizationKey) ?? false;
+      await _androidLoudnessEnhancer.setEnabled(norm);
+    }
+    if (equalizerSupported) {
+      final eqEnabled = prefs.getBool(_eqEnabledKey) ?? false;
+      await _androidEqualizer.setEnabled(eqEnabled);
+      try {
+        final params = await _androidEqualizer.parameters;
+        for (var i = 0; i < params.bands.length; i++) {
+          final gain = prefs.getDouble('$_eqBandPrefix$i');
+          if (gain != null) {
+            final clamped = gain.clamp(params.minDecibels, params.maxDecibels).toDouble();
+            await params.bands[i].setGain(clamped);
+          }
+        }
+      } catch (_) {
+        // Equalizer parameters unavailable on this device.
+      }
+    }
+  }
+
   Future<void> init() async {
     _preferences = await SharedPreferences.getInstance();
     final saved = QueueCheckpoint.decode(_preferences!.getString(_checkpointKey));
@@ -337,6 +476,7 @@ class PlayerController extends ChangeNotifier {
       _queueState.setAll(saved.items, saved.index);
       _resumePosition = saved.position;
     }
+    await _restoreAudioSettings();
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     // just_audio handles audio focus and route-loss pauses. Observe these

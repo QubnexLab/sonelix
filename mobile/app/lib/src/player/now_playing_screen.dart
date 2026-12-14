@@ -892,6 +892,32 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 _showToast('Added to queue');
               },
             ),
+            ListTile(
+              leading: const Icon(Icons.speed),
+              title: Text('Playback speed (${playerController.speed.toStringAsFixed(2)}x)'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _showSpeedPicker();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.bedtime_outlined),
+              title: Text(playerController.sleepAfter.value == null
+                  ? 'Sleep timer'
+                  : 'Sleep timer (${_fmtDur(playerController.sleepAfter.value!)})'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _showSleepTimerPicker();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.equalizer),
+              title: const Text('Equalizer and normalization'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _showAudioSettings();
+              },
+            ),
             if (playerController.duration > Duration.zero) ...[
               ListTile(
                 leading: const Icon(Icons.first_page),
@@ -960,6 +986,147 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
         )),
       ),
     );
+  }
+
+  Future<void> _showSpeedPicker() async {
+    final speeds = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    final selected = await showModalBottomSheet<double>(
+      context: context,
+      builder: (ctx) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(title: Text('Playback speed'), subtitle: Text('Applies to current playback and is saved.')),
+          for (final speed in speeds)
+            ListTile(
+              title: Text('${speed.toStringAsFixed(speed == 1.0 ? 0 : 2)}x'),
+              trailing: (playerController.speed - speed).abs() < 0.01 ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(ctx, speed),
+            ),
+        ],
+      )),
+    );
+    if (selected != null) await playerController.setSpeed(selected);
+  }
+
+  Future<void> _showSleepTimerPicker() async {
+    final options = <String, Duration?>{
+      'Off': null,
+      '5 minutes': const Duration(minutes: 5),
+      '15 minutes': const Duration(minutes: 15),
+      '30 minutes': const Duration(minutes: 30),
+      '45 minutes': const Duration(minutes: 45),
+      'End of hour': const Duration(minutes: 60),
+    };
+    const offSentinel = Duration(days: -1);
+    final selected = await showModalBottomSheet<Duration?>(
+      context: context,
+      builder: (ctx) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(title: Text('Sleep timer'), subtitle: Text('Pauses playback with a short fade-out.')),
+          for (final entry in options.entries)
+            ListTile(
+              title: Text(entry.key),
+              onTap: () => Navigator.pop(ctx, entry.value ?? offSentinel),
+            ),
+        ],
+      )),
+    );
+    if (!mounted || selected == null) return;
+    if (selected == offSentinel) {
+      playerController.setSleepTimer(null);
+      _showToast('Sleep timer off');
+    } else {
+      playerController.setSleepTimer(selected);
+      _showToast('Sleep timer set');
+    }
+  }
+
+  Future<void> _showAudioSettings() async {
+    if (!playerController.normalizationSupported && !playerController.equalizerSupported) {
+      _showToast('Audio effects are not available on this device');
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: StatefulBuilder(builder: (ctx, setLocal) {
+          return FutureBuilder<dynamic>(
+            future: playerController.equalizerSupported ? playerController.androidEqualizer.parameters : Future<dynamic>.value(null),
+            builder: (ctx, snap) {
+              final params = snap.data;
+              return SingleChildScrollView(child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Audio settings', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  if (playerController.normalizationSupported)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Volume normalization'),
+                      subtitle: const Text('Reduces loudness differences (device-supported).'),
+                      value: playerController.normalizationEnabled,
+                      onChanged: (v) async { await playerController.setNormalizationEnabled(v); setLocal(() {}); },
+                    ),
+                  if (playerController.equalizerSupported) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Equalizer'),
+                      subtitle: const Text('Adjust frequency bands.'),
+                      value: playerController.equalizerEnabled,
+                      onChanged: (v) async { await playerController.setEqualizerEnabled(v); setLocal(() {}); },
+                    ),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final name in PlayerController.eqPresetNames)
+                        ActionChip(label: Text(name[0].toUpperCase() + name.substring(1)),
+                          onPressed: () async { await playerController.applyEqualizerPreset(name); setLocal(() {}); }),
+                    ]),
+                    const SizedBox(height: 12),
+                    if (params == null)
+                      const Text('Equalizer parameters unavailable on this device.')
+                    else
+                      ..._buildEqBands(ctx, params, setLocal),
+                  ],
+                ],
+              ));
+            },
+          );
+        }),
+      )),
+    );
+  }
+
+  List<Widget> _buildEqBands(BuildContext ctx, dynamic params, void Function(void Function()) setLocal) {
+    final bands = (params.bands as List);
+    final min = (params.minDecibels as num).toDouble();
+    final max = (params.maxDecibels as num).toDouble();
+    final widgets = <Widget>[];
+    for (var i = 0; i < bands.length; i++) {
+      final band = bands[i];
+      widgets.add(FutureBuilder<double>(
+        future: band.gain as Future<double>,
+        builder: (ctx, snap) {
+          final gain = snap.data ?? 0.0;
+          final freq = ((band.centerFrequency as num).toDouble() / 1000).round();
+          return Row(children: [
+            SizedBox(width: 52, child: Text('${freq}Hz', style: Theme.of(ctx).textTheme.labelSmall)),
+            Expanded(child: Slider(
+              min: min, max: max, value: gain.clamp(min, max),
+              label: '${gain.toStringAsFixed(1)} dB',
+              onChanged: playerController.equalizerEnabled ? (v) async {
+                await playerController.setEqualizerBandGain(i, v);
+                setLocal(() {});
+              } : null,
+            )),
+            SizedBox(width: 52, child: Text('${gain.toStringAsFixed(1)}dB', style: Theme.of(ctx).textTheme.labelSmall)),
+          ]);
+        },
+      ));
+    }
+    return widgets;
   }
 
   Future<void> _startRadio(MediaItem item) async {

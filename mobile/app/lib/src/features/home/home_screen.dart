@@ -68,7 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Image.asset('assets/brand/signal.png', width: 36, height: 36, semanticLabel: 'Sonelix'),
                       const SizedBox(width: 8),
                       Expanded(child: Semantics(header: true, child: Text(
-                      tr(context, 'settings-home'),
+                      'Sonelix',
                       style: Theme.of(context).textTheme.headlineLarge?.copyWith(
                         fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.7),
                     ))),

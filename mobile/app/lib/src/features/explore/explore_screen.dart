@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/data_barrel.dart';
 import '../../localization/labels.dart';
+import '../../theme/theme_barrel.dart';
 import '../home/home_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
@@ -40,16 +41,21 @@ class _ExploreScreenState extends State<ExploreScreen> {
           }
           final sections = <Widget>[];
           for (final group in items) {
-            final moods = group.moods.where((m) => m.params.isNotEmpty && m.title.isNotEmpty);
+            final moods = group.moods.where((m) => m.params.isNotEmpty && m.title.isNotEmpty).toList();
             if (moods.isEmpty) continue;
             sections.add(Padding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(bottom: SpacingTokens.xl),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (group.title.isNotEmpty) Semantics(header: true, child: Text(
-                  group.title, style: Theme.of(context).textTheme.titleLarge)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final mood in moods) ActionChip(label: Text(mood.title),
+                if (group.title.isNotEmpty) Padding(
+                  padding: const EdgeInsets.only(bottom: SpacingTokens.sm),
+                  child: Semantics(header: true, child: Text(
+                    group.title, style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700))),
+                ),
+                Wrap(spacing: SpacingTokens.sm, runSpacing: SpacingTokens.sm, children: [
+                  for (final mood in moods) ActionChip(
+                    visualDensity: VisualDensity.comfortable,
+                    label: Text(mood.title),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => MoodScreen(title: mood.title, params: mood.params,
                         loadMood: widget.loadMood)))),
@@ -58,9 +64,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
             ));
           }
           if (sections.isEmpty) {
-            return Center(child: Text(tr(context, 'mobile-explore-empty')));
+            return Center(child: Padding(
+              padding: const EdgeInsets.all(SpacingTokens.xl),
+              child: Text(tr(context, 'mobile-explore-empty'),
+                style: Theme.of(context).textTheme.bodyLarge,
+                textAlign: TextAlign.center),
+            ));
           }
-          return ListView(padding: const EdgeInsets.all(16), children: sections);
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(SpacingTokens.lg, SpacingTokens.md, SpacingTokens.lg, SpacingTokens.xl),
+            children: sections,
+          );
         },
       ),
     );

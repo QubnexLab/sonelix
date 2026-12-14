@@ -21,7 +21,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       (widget.loadGroups?.call() ?? YtmApiClient.instance.moods())
           .timeout(const Duration(seconds: 15));
 
-  void _retry() => setState(() => groups = _load());
+  void _retry() => setState(() { groups = _load(); });
 
   @override
   Widget build(BuildContext context) {

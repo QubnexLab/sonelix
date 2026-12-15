@@ -44,6 +44,16 @@ try {
             if ($file.EndsWith('.apk')) {
                 & $signer.FullName verify $source
                 if ($LASTEXITCODE) { throw "Signature verification failed: $file" }
+                $certs = (& $signer.FullName verify --print-certs $source) -join "`n"
+                if ($certs -notmatch 'Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})') {
+                    throw "Could not read the signing certificate: $file"
+                }
+                $actual = $Matches[1].ToLowerInvariant()
+                $expected = (Get-Content 'android/expected-signer.sha256' -Raw).Trim().ToLowerInvariant()
+                if (!$expected) { throw 'Missing android/expected-signer.sha256.' }
+                if ($actual -ne $expected) {
+                    throw "Signer does not match the installed Sonelix identity: $file"
+                }
             }
             Copy-Item $source $output -Force
             Get-FileHash (Join-Path $output (Split-Path $source -Leaf))

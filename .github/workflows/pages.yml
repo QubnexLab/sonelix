@@ -1,9 +1,8 @@
 name: Website
 
+# Manual-only in the private Sonelix fork: automatic triggers are disabled so
+# inherited upstream automation cannot spend runner minutes.
 on:
-  push:
-    branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

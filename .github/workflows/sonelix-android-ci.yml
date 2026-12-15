@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       upload_to_progress_repo:
-        description: Upload verified APK + SHA256SUMS.txt to sonelix-progress
+        description: Upload the signed APK + SHA256SUMS.txt (requires build_release)
         type: boolean
         default: false
 
@@ -61,7 +61,7 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub --reporter compact
 
-      - name: Build unsigned/debug-signed release APK
+      - name: Build verification APK (debug-signed, never published)
         if: ${{ !inputs.build_release }}
         working-directory: mobile/app
         run: |
@@ -96,24 +96,51 @@ jobs:
             --split-debug-info=build/symbols
           python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
 
-      - name: Checksum
+      # A debug-signed APK must never be treated as an official update. Signed
+      # builds must also carry the same certificate as the installed Sonelix app.
+      - name: Verify release signer matches installed identity
+        if: ${{ inputs.build_release }}
+        working-directory: mobile/app
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort -V | tail -1)
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')
+          EXPECTED=$(tr -d '[:space:]' < android/expected-signer.sha256 | tr 'A-F' 'a-f')
+          echo "APK signer SHA-256: $ACTUAL"
+          test -n "$EXPECTED"
+          test "$ACTUAL" = "$EXPECTED"
+
+      - name: Checksum (signed release only)
+        if: ${{ inputs.build_release }}
         working-directory: mobile/app
         run: |
           cd build/app/outputs/flutter-apk
           cp app-release.apk Sonelix-Android-universal.apk
           sha256sum Sonelix-Android-universal.apk > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload verification artifact (not a release)
+        if: ${{ !inputs.build_release }}
+        uses: actions/upload-artifact@v4
         with:
-          name: sonelix-android
+          name: sonelix-android-verification
+          path: mobile/app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload signed release artifact
+        if: ${{ inputs.build_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonelix-android-signed
           path: |
             mobile/app/build/app/outputs/flutter-apk/Sonelix-Android-universal.apk
             mobile/app/build/app/outputs/flutter-apk/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Upload to private progress releases
-        if: ${{ inputs.upload_to_progress_repo }}
+        if: ${{ inputs.build_release && inputs.upload_to_progress_repo }}
         env:
           GH_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
         run: |
@@ -121,11 +148,13 @@ jobs:
             echo "Missing PROGRESS_REPO_TOKEN." >&2
             exit 1
           fi
+          APK_DIR=mobile/app/build/app/outputs/flutter-apk
+          (cd "$APK_DIR" && sha256sum -c SHA256SUMS.txt)
           VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
           gh release view "v$VERSION" -R QubnexLab/sonelix-progress >/dev/null 2>&1 || \
             gh release create "v$VERSION" -R QubnexLab/sonelix-progress --draft \
               --title "Sonelix v$VERSION" --notes "Prepared by Android CI"
           gh release upload "v$VERSION" \
-            mobile/app/build/app/outputs/flutter-apk/Sonelix-Android-universal.apk \
-            mobile/app/build/app/outputs/flutter-apk/SHA256SUMS.txt \
+            "$APK_DIR/Sonelix-Android-universal.apk" \
+            "$APK_DIR/SHA256SUMS.txt" \
             -R QubnexLab/sonelix-progress --clobber

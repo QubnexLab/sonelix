@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       upload_to_progress_repo:
-        description: Upload verified IPA + SHA256SUMS.txt to sonelix-progress
+        description: Upload signed IPA + SHA256SUMS-ios.txt to sonelix-progress (requires build_signed_ipa)
         type: boolean
         default: false
 
@@ -89,8 +89,10 @@ jobs:
             for ipa in *.ipa; do
               cp "$ipa" Sonelix-iOS.ipa
             done
-            sha256sum Sonelix-iOS.ipa > SHA256SUMS.txt
-            cat SHA256SUMS.txt
+            # Keep the iOS manifest separate from the Android release's
+            # SHA256SUMS.txt so uploading an IPA never replaces the APK hash.
+            sha256sum Sonelix-iOS.ipa > SHA256SUMS-ios.txt
+            cat SHA256SUMS-ios.txt
           fi
 
       - uses: actions/upload-artifact@v4
@@ -99,7 +101,7 @@ jobs:
           path: |
             mobile/app/build/ios/archive/**/*.xcarchive
             mobile/app/build/ios/ipa/*.ipa
-            mobile/app/build/ios/ipa/SHA256SUMS.txt
+            mobile/app/build/ios/ipa/SHA256SUMS-ios.txt
           if-no-files-found: warn
 
       - name: Upload to private progress releases
@@ -117,5 +119,5 @@ jobs:
               --title "Sonelix v$VERSION" --notes "Prepared by iOS CI"
           gh release upload "v$VERSION" \
             mobile/app/build/ios/ipa/Sonelix-iOS.ipa \
-            mobile/app/build/ios/ipa/SHA256SUMS.txt \
+            mobile/app/build/ios/ipa/SHA256SUMS-ios.txt \
             -R QubnexLab/sonelix-progress --clobber

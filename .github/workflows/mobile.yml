@@ -1,17 +1,8 @@
 name: Mobile
 
+# Manual-only in the private Sonelix fork: automatic triggers are disabled so
+# inherited upstream automation cannot spend runner minutes.
 on:
-  push:
-    branches: [main, mobile/flutter-port]
-    paths:
-      - 'mobile/**'
-      - 'src/**'
-      - '.github/workflows/mobile.yml'
-  pull_request:
-    paths:
-      - 'mobile/**'
-      - 'src/**'
-      - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
 jobs:

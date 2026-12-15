@@ -1,6 +1,8 @@
 /// Main app widget with theme controller integration.
 library;
 
+import 'dart:async';
+
 import 'localization/labels.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +21,7 @@ import 'features/explore/explore_screen.dart';
 import 'features/search/search_barrel.dart';
 import 'features/library/library_barrel.dart';
 import 'player/mini_player.dart';
+import 'update/update_controller.dart';
 
 /// The root app widget.
 class YtmApp extends StatefulWidget {
@@ -33,6 +36,8 @@ class _YtmAppState extends State<YtmApp> {
   AppDestination _currentDestination = AppDestination.home;
   String? _engineError;
   bool _engineReady = false;
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -69,6 +74,7 @@ class _YtmAppState extends State<YtmApp> {
         }),
       ]);
       if (mounted) setState(() => _engineReady = true);
+      unawaited(_maybeCheckForUpdates());
     } catch (e) {
       debugPrint('[startup] engine_init_error=${e.runtimeType}');
       if (mounted) setState(() => _engineError = 'Could not start the music engine.');
@@ -77,6 +83,22 @@ class _YtmAppState extends State<YtmApp> {
       debugPrint('[startup] engine_init_total_ms=${total.elapsedMilliseconds}');
       _engineInitializing = false;
     }
+  }
+
+  Future<void> _maybeCheckForUpdates() async {
+    final result = await UpdateController.instance.maybeAutoCheck();
+    if (!mounted || result?.updateAvailable != true) return;
+    final version = result?.latest?.version;
+    if (version == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _messengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text('Sonelix $version is available. Open Settings > About to update.'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    });
   }
 
   Future<void> _initializeCore() async {
@@ -95,6 +117,7 @@ class _YtmAppState extends State<YtmApp> {
       builder: (context, child) {
         return MaterialApp(
           title: 'Sonelix',
+          scaffoldMessengerKey: _messengerKey,
           builder: (context, child) {
             final media = MediaQuery.of(context);
             return AnnotatedRegion<SystemUiOverlayStyle>(

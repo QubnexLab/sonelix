@@ -10,6 +10,7 @@ import '../data/auth_controller.dart';
 import '../audio/audio_handler.dart';
 import '../localization/labels.dart';
 import '../theme/theme_barrel.dart';
+import '../update/update_settings_section.dart';
 
 /// Open the settings sheet.
 void showSettingsSheet(BuildContext context) {
@@ -163,6 +164,8 @@ void showSettingsSheet(BuildContext context) {
                   value: controller.animatedArtwork, onChanged: controller.setAnimatedArtwork),
                 ]),
                 _SettingsGroup(title: tr(context, 'settings-general'), children: [
+                  const UpdateSettingsSection(),
+                  const Divider(),
                   ListTile(leading: const Icon(Icons.info_outline),
                     title: Text(tr(context, 'settings-about')),
                     subtitle: const Text('Sonelix · QubnexLab'),

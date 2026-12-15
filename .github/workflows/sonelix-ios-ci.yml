@@ -1,0 +1,121 @@
+name: iOS CI (manual)
+
+# Manual-only: prepared for the private Sonelix source repository.
+# Unsigned compilation can run without secrets. A signed IPA requires Apple
+# signing secrets configured in the private repo; none are committed here.
+on:
+  workflow_dispatch:
+    inputs:
+      build_signed_ipa:
+        description: Build a signed IPA (requires Apple signing secrets)
+        type: boolean
+        default: false
+      upload_to_progress_repo:
+        description: Upload verified IPA + SHA256SUMS.txt to sonelix-progress
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
+      - name: Rust FFI (device + simulator)
+        working-directory: mobile/ffi
+        run: ./build-ios.sh
+
+      - name: Flutter dependencies
+        working-directory: mobile/app
+        run: |
+          flutter pub get
+          cd ios && pod install --repo-update
+
+      - name: Analyze and test
+        working-directory: mobile/app
+        run: |
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter compact
+
+      - name: Compile unsigned iOS app
+        working-directory: mobile/app
+        run: flutter build ios --release --no-codesign
+
+      - name: Build signed IPA
+        if: ${{ inputs.build_signed_ipa }}
+        working-directory: mobile/app
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          if [ -z "$IOS_CERTIFICATE_BASE64" ] || [ -z "$IOS_PROVISIONING_PROFILE_BASE64" ] || [ -z "$IOS_TEAM_ID" ]; then
+            echo "Missing Apple signing secrets." >&2
+            exit 1
+          fi
+          CERT_PATH="$RUNNER_TEMP/distribution.p12"
+          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          KEYCHAIN="$RUNNER_TEMP/sonelix-signing.keychain-db"
+          echo "$IOS_CERTIFICATE_BASE64" | base64 -d > "$CERT_PATH"
+          mkdir -p "$PROFILE_DIR"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 -d > "$PROFILE_DIR/sonelix.mobileprovision"
+          security create-keychain -p "$IOS_CERTIFICATE_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$IOS_CERTIFICATE_PASSWORD" "$KEYCHAIN"
+          security import "$CERT_PATH" -k "$KEYCHAIN" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$IOS_CERTIFICATE_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          flutter build ipa --release --export-method app-store-connect
+
+      - name: Checksum
+        working-directory: mobile/app
+        run: |
+          if [ -d build/ios/ipa ]; then
+            cd build/ios/ipa
+            for ipa in *.ipa; do
+              cp "$ipa" Sonelix-iOS.ipa
+            done
+            sha256sum Sonelix-iOS.ipa > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sonelix-ios
+          path: |
+            mobile/app/build/ios/archive/**/*.xcarchive
+            mobile/app/build/ios/ipa/*.ipa
+            mobile/app/build/ios/ipa/SHA256SUMS.txt
+          if-no-files-found: warn
+
+      - name: Upload to private progress releases
+        if: ${{ inputs.upload_to_progress_repo && inputs.build_signed_ipa }}
+        env:
+          GH_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Missing PROGRESS_REPO_TOKEN." >&2
+            exit 1
+          fi
+          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
+          gh release view "v$VERSION" -R QubnexLab/sonelix-progress >/dev/null 2>&1 || \
+            gh release create "v$VERSION" -R QubnexLab/sonelix-progress --draft \
+              --title "Sonelix v$VERSION" --notes "Prepared by iOS CI"
+          gh release upload "v$VERSION" \
+            mobile/app/build/ios/ipa/Sonelix-iOS.ipa \
+            mobile/app/build/ios/ipa/SHA256SUMS.txt \
+            -R QubnexLab/sonelix-progress --clobber

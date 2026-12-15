@@ -1,0 +1,131 @@
+name: Android CI (manual)
+
+# Manual-only: this workflow is prepared for the private Sonelix source repo.
+# It never runs on push, so no paid runner minutes are consumed accidentally.
+on:
+  workflow_dispatch:
+    inputs:
+      build_release:
+        description: Build a signed release APK (requires Android signing secrets)
+        type: boolean
+        default: false
+      upload_to_progress_repo:
+        description: Upload verified APK + SHA256SUMS.txt to sonelix-progress
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r29
+          add-to-path: true
+
+      - name: Rust FFI (ARM64 + x86_64)
+        working-directory: mobile/ffi
+        run: |
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a -t x86_64 \
+            -o ../app/android/app/src/main/jniLibs \
+            build --release --locked
+
+      - name: Flutter dependencies
+        working-directory: mobile/app
+        run: flutter pub get
+
+      - name: Analyze and test
+        working-directory: mobile/app
+        run: |
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter compact
+
+      - name: Build unsigned/debug-signed release APK
+        if: ${{ !inputs.build_release }}
+        working-directory: mobile/app
+        run: |
+          flutter build apk --release \
+            --target-platform android-arm64,android-x64 \
+            --split-debug-info=build/symbols
+          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Build signed release APK
+        if: ${{ inputs.build_release }}
+        working-directory: mobile/app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Missing Android signing secrets." >&2
+            exit 1
+          fi
+          mkdir -p android/keystore
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_STORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=keystore/release.jks
+          EOF
+          flutter build apk --release \
+            --target-platform android-arm64,android-x64 \
+            --split-debug-info=build/symbols
+          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Checksum
+        working-directory: mobile/app
+        run: |
+          cd build/app/outputs/flutter-apk
+          cp app-release.apk Sonelix-Android-universal.apk
+          sha256sum Sonelix-Android-universal.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sonelix-android
+          path: |
+            mobile/app/build/app/outputs/flutter-apk/Sonelix-Android-universal.apk
+            mobile/app/build/app/outputs/flutter-apk/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload to private progress releases
+        if: ${{ inputs.upload_to_progress_repo }}
+        env:
+          GH_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Missing PROGRESS_REPO_TOKEN." >&2
+            exit 1
+          fi
+          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
+          gh release view "v$VERSION" -R QubnexLab/sonelix-progress >/dev/null 2>&1 || \
+            gh release create "v$VERSION" -R QubnexLab/sonelix-progress --draft \
+              --title "Sonelix v$VERSION" --notes "Prepared by Android CI"
+          gh release upload "v$VERSION" \
+            mobile/app/build/app/outputs/flutter-apk/Sonelix-Android-universal.apk \
+            mobile/app/build/app/outputs/flutter-apk/SHA256SUMS.txt \
+            -R QubnexLab/sonelix-progress --clobber

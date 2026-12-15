@@ -323,4 +323,21 @@ void main() {
     expect(tokens.value, isNull);
     expect(controller.hasToken, isFalse);
   });
+
+  test('unsafe release tag cannot escape the update directory', () async {
+    final bytes = utf8.encode('fake-apk-content');
+    final digest = sha256.convert(bytes).toString();
+    downloader.apkBytes = bytes;
+    downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
+    source.result = UpdateCheckResult(
+      latest: releaseWithAssets(version: '1.1.6/../../escape'),
+      updateAvailable: true,
+    );
+    await controller.initialize();
+    await controller.downloadAndInstall();
+    expect(controller.phase, UpdatePhase.installing);
+    final path = platform.installedPath!;
+    expect(path.contains('..${Platform.pathSeparator}'), isFalse);
+    expect(path, contains('Sonelix-1.1.6_.._.._escape.apk'));
+  });
 }

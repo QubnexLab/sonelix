@@ -6,7 +6,7 @@
 # the download and open Android's confirmation dialog itself.
 param(
     [Parameter(Mandatory = $true)][string]$CurrentApk,
-    [Parameter(Mandatory = $true)][string]$Serial = ''
+    [string]$Serial = ''
 )
 
 $ErrorActionPreference = 'Stop'

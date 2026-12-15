@@ -165,6 +165,8 @@ class UpdateController extends ChangeNotifier {
 
   Future<UpdateCheckResult?> maybeAutoCheck() async {
     await initialize();
+    // iOS updates are delivered only through TestFlight or the App Store.
+    if (!_platform.isAndroid) return null;
     if (!_autoCheck) return null;
     final last = _lastCheck;
     if (last != null && _now().difference(last) < kUpdateCheckInterval) {
@@ -267,7 +269,8 @@ class UpdateController extends ChangeNotifier {
     final temp = await _tempDirectory();
     final dir = Directory('${temp.path}${Platform.pathSeparator}updates');
     await dir.create(recursive: true);
-    final apkPath = '${dir.path}${Platform.pathSeparator}Sonelix-${release.version}.apk';
+    final safeVersion = release.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    final apkPath = '${dir.path}${Platform.pathSeparator}Sonelix-$safeVersion.apk';
     final sumsPath = '${dir.path}${Platform.pathSeparator}SHA256SUMS.txt';
     await _deleteQuietly(File(apkPath));
     await _deleteQuietly(File(sumsPath));

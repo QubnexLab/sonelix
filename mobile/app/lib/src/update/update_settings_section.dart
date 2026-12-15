@@ -71,59 +71,64 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
               ),
             ),
             const Divider(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.rocket_launch_outlined),
-              title: const Text('Update channel'),
-              subtitle: Text(c.includePrerelease
-                  ? 'Stable and optional pre-release builds'
-                  : 'Stable releases only'),
-              trailing: Switch.adaptive(
-                value: c.includePrerelease,
-                onChanged: c.busy ? null : c.setIncludePrerelease,
+            if (!c.isIOS)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.rocket_launch_outlined),
+                title: const Text('Update channel'),
+                subtitle: Text(c.includePrerelease
+                    ? 'Stable and optional pre-release builds'
+                    : 'Stable releases only'),
+                trailing: Switch.adaptive(
+                  value: c.includePrerelease,
+                  onChanged: c.busy ? null : c.setIncludePrerelease,
+                ),
               ),
-            ),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Auto-check for updates'),
-              subtitle: const Text('On startup, at most once every 24 hours'),
-              value: c.autoCheck,
-              onChanged: c.setAutoCheck,
-            ),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Wi-Fi only downloads'),
-              subtitle: const Text('Blocks updates on mobile data when enabled'),
-              value: c.wifiOnly,
-              onChanged: c.setWifiOnly,
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: c.busy
-                      ? null
-                      : () {
-                          c.checkForUpdates();
-                        },
-                  icon: c.phase == UpdatePhase.checking
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.system_update_alt),
-                  label: const Text('Check for updates'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _editToken,
-                  icon: const Icon(Icons.key_outlined),
-                  label: Text(c.hasToken ? 'Update private token' : 'Private repo token'),
-                ),
-              ],
-            ),
+            if (!c.isIOS)
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Auto-check for updates'),
+                subtitle: const Text('On startup, at most once every 24 hours'),
+                value: c.autoCheck,
+                onChanged: c.setAutoCheck,
+              ),
+            if (!c.isIOS)
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Wi-Fi only downloads'),
+                subtitle: const Text('Blocks updates on mobile data when enabled'),
+                value: c.wifiOnly,
+                onChanged: c.setWifiOnly,
+              ),
+            if (!c.isIOS) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: c.busy
+                        ? null
+                        : () {
+                            c.checkForUpdates();
+                          },
+                    icon: c.phase == UpdatePhase.checking
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.system_update_alt),
+                    label: const Text('Check for updates'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _editToken,
+                    icon: const Icon(Icons.key_outlined),
+                    label: Text(c.hasToken ? 'Update private token' : 'Private repo token'),
+                  ),
+                ],
+              ),
+            ],
             if (c.message != null) ...[
               const SizedBox(height: 10),
               Text(c.message!, style: Theme.of(context).textTheme.bodySmall),

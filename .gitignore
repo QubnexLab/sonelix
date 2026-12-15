@@ -12,3 +12,9 @@ server/node_modules/
 target-bisect/
 result
 /.wrangler/
+
+# Local verification artifacts from the mobile port
+/*.log
+/screenshot*.png
+
+__pycache__/

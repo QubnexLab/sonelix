@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/listening_history.dart';
+import '../../data/favorites_store.dart';
 import '../../data/models.dart' as m;
 import '../../audio/audio_handler.dart';
 
@@ -129,17 +130,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
             leading: e.artworkUrl != null && e.artworkUrl!.isNotEmpty ? ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(e.artworkUrl!, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (c,err,st)=>const Icon(Icons.music_note))) : const Icon(Icons.music_note),
             title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(e.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: IconButton(icon: const Icon(Icons.play_arrow), onPressed: () async {
-              try {
-                if (e.source == 'local') {
-                  await playerController.playLocalMediaId(e.id, e.title);
-                } else {
-                  await playerController.playTrack(m.Track(id: e.id, title: e.title, artists: [m.Link(name: e.subtitle, id: '')], thumbs: e.artworkUrl != null && e.artworkUrl!.isNotEmpty ? [m.Thumb(url: e.artworkUrl!, width: 0, height: 0)] : const []));
+            trailing: Wrap(spacing: 0, children: [
+              IconButton(icon: const Icon(Icons.favorite_border), tooltip: 'Toggle favorite', onPressed: () async { final messenger = ScaffoldMessenger.of(context); final p=await SharedPreferences.getInstance(); await FavoritesStore(p).toggle(e); messenger.showSnackBar(const SnackBar(content: Text('Favorites updated'))); }),
+              IconButton(icon: const Icon(Icons.play_arrow), onPressed: () async {
+                try {
+                  if (e.source == 'local') {
+                    await playerController.playLocalMediaId(e.id, e.title);
+                  } else {
+                    await playerController.playTrack(m.Track(id: e.id, title: e.title, artists: [m.Link(name: e.subtitle, id: '')], thumbs: e.artworkUrl != null && e.artworkUrl!.isNotEmpty ? [m.Thumb(url: e.artworkUrl!, width: 0, height: 0)] : const []));
+                  }
+                } catch (_) {
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not play this item')));
                 }
-              } catch (_) {
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not play this item')));
-              }
-            }),
+              }),
+            ]),
           )),
         ],
       ),

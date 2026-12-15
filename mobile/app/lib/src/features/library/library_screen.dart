@@ -11,6 +11,8 @@ import '../../data/data_barrel.dart';
 import '../../player/player_barrel.dart';
 import '../../shell/settings_sheet.dart';
 import 'history_screen.dart';
+import 'favorites_screen.dart';
+import 'playlists_screen.dart';
 import '../../theme/theme_barrel.dart';
 import '../../player/track_actions.dart';
 import '../collection/collection_screen.dart';
@@ -78,16 +80,10 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
         title: Text(tr(context, 'nav-library'), style: Theme.of(context).textTheme.headlineLarge
             ?.copyWith(fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2)),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.history),
-            tooltip: 'History',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HistoryScreen())),
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: () => showSettingsSheet(context),
-          ),
+          IconButton(icon: const Icon(Icons.favorite_border), tooltip: 'Favorites', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FavoritesScreen()))),
+          IconButton(icon: const Icon(Icons.queue_music), tooltip: 'Playlists', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlaylistsScreen()))),
+          IconButton(icon: const Icon(Icons.history), tooltip: 'History', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HistoryScreen()))),
+          IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Settings', onPressed: () => showSettingsSheet(context)),
         ],
         bottom: !AuthController.instance.signedIn ? null : TabBar(
           controller: _tabController,

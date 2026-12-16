@@ -7,8 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../audio/audio_handler.dart';
 import '../localization/labels.dart';
-import '../theme/theme_barrel.dart';
 import '../theme/glass.dart';
+import '../theme/theme_barrel.dart';
+import '../widgets/widgets_barrel.dart';
 import 'settings_sheet.dart';
 
 /// Destinations for the main navigation.
@@ -309,22 +310,12 @@ class MiniPlayerBar extends StatelessWidget {
           child: Row(
             children: [
               // Artwork
-              ClipRRect(
-                borderRadius: BorderRadius.circular(RadiusTokens.sm),
-                child: SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: Image.network(
-                    artworkUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      child: Icon(
-                        Icons.music_note,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
+              SizedBox.square(
+                dimension: 56,
+                child: SoneliArtwork(
+                  url: artworkUrl,
+                  radius: ArtworkTokens.tile,
+                  cacheWidth: 160,
                 ),
               ),
               const SizedBox(width: SpacingTokens.md),
@@ -363,10 +354,11 @@ class MiniPlayerBar extends StatelessWidget {
                 children: [
                   IconButton(
                     icon: Icon(
-                      isPlaying ? Icons.pause : Icons.play_arrow,
+                      isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                       size: 28,
                     ),
                     onPressed: onPlayPause,
+                    tooltip: isPlaying ? 'Pause' : 'Play',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: kMinTouchTarget,
@@ -374,8 +366,9 @@ class MiniPlayerBar extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.skip_next, size: 24),
+                    icon: const Icon(Icons.skip_next_rounded, size: 24),
                     onPressed: onNext,
+                    tooltip: 'Next',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: kMinTouchTarget,

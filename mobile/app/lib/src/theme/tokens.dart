@@ -36,6 +36,20 @@ class RadiusTokens {
   static const double full = 9999;
 }
 
+/// Artwork corner radii shared by cards, rows, and hero surfaces.
+class ArtworkTokens {
+  const ArtworkTokens._();
+
+  /// Small artwork inside compact track rows and the mini player.
+  static const double tile = RadiusTokens.sm;
+
+  /// Square artwork on media cards and grids.
+  static const double card = RadiusTokens.lg;
+
+  /// Large artwork on detail headers.
+  static const double hero = RadiusTokens.xl;
+}
+
 /// Typography scale tokens.
 ///
 /// Based on Material 3 type scale with small adjustments for ytm-rs.

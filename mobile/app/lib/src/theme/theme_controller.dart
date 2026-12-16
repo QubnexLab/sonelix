@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'palettes.dart';
-import 'dev_design_overrides.dart';
+import 'theme_resolution.dart';
 
 /// Keys for shared preferences storage.
 const String _kThemeNameKey = 'theme_name';
@@ -78,25 +78,28 @@ class ThemeController extends ChangeNotifier {
   ColorScheme get darkScheme => _palette.darkScheme();
 
   /// Current effective [ColorScheme], matching actual app theme resolution.
-  ColorScheme get effectiveScheme {
-    final brightness = effectiveBrightness;
-    var scheme = brightness == Brightness.light ? lightScheme : darkScheme;
-    if (_accentSeed != null) {
-      scheme = ColorScheme.fromSeed(seedColor: _accentSeed!, brightness: brightness, contrastLevel: _highContrast ? 1.0 : 0.0);
-    } else if (_highContrast) {
-      scheme = ColorScheme.fromSeed(seedColor: scheme.primary, brightness: brightness, contrastLevel: 1.0);
-    }
-    if (_amoled && brightness == Brightness.dark) {
-      scheme = scheme.copyWith(surface: Colors.black);
-    }
-    if (DevDesignOverrides.active) {
-      final seed = Color(DevDesignOverrides.seedColor);
-      scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-      if (DevDesignOverrides.amoled && brightness == Brightness.dark) {
-        scheme = scheme.copyWith(surface: Colors.black);
-      }
-    }
-    return scheme;
+  ColorScheme get effectiveScheme => resolveAppColorScheme(
+        _palette,
+        effectiveBrightness,
+        accentSeed: _accentSeed,
+        amoled: _amoled,
+        highContrast: _highContrast,
+      );
+
+  /// Restore in-memory defaults so tests can re-run [initialize] against fresh
+  /// mock preferences. Never called by app code.
+  @visibleForTesting
+  void resetForTest() {
+    _palette = kStudioPalette;
+    _brightnessMode = BrightnessMode.system;
+    _initialized = false;
+    _translucent = true;
+    _reduceMotion = false;
+    _animatedArtwork = true;
+    _amoled = false;
+    _highContrast = false;
+    _accentSeed = null;
+    _playerLayout = 'signature';
   }
 
   /// Initialize the controller from stored preferences.
@@ -111,7 +114,9 @@ class ThemeController extends ChangeNotifier {
     _highContrast = prefs.getBool('appearance_high_contrast') ?? false;
     final accent = prefs.getInt('appearance_accent_seed');
     _accentSeed = accent == null ? null : Color(accent);
-    _playerLayout = prefs.getString('appearance_player_layout') ?? 'signature';
+    const allowedLayouts = {'signature', 'immersive', 'minimal', 'material', 'compact'};
+    final storedLayout = prefs.getString('appearance_player_layout');
+    _playerLayout = allowedLayouts.contains(storedLayout) ? storedLayout! : 'signature';
     final themeName = prefs.getString(_kThemeNameKey);
     final brightnessIndex = prefs.getInt(_kBrightnessKey);
 

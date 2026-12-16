@@ -8,6 +8,9 @@ import 'tokens.dart';
 import 'palettes.dart';
 import 'theme_controller.dart';
 import 'dev_design_overrides.dart';
+import 'theme_resolution.dart';
+
+export 'theme_resolution.dart';
 
 /// Keep system-bar icons readable even on screens without an AppBar.
 SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
@@ -22,46 +25,23 @@ SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
   );
 }
 
-/// Resolve the actual [ColorScheme] used by the app (includes accent/amoled/contrast/debug overrides).
-ColorScheme resolveAppColorScheme(ThemePalette palette, Brightness brightness, {Color? accentSeed, bool amoled = false, bool highContrast = false}) {
-  var scheme = brightness == Brightness.light
-      ? palette.lightScheme()
-      : palette.darkScheme();
-
-  if (accentSeed != null) {
-    scheme = ColorScheme.fromSeed(seedColor: accentSeed, brightness: brightness, contrastLevel: highContrast ? 1.0 : 0.0);
-  } else if (highContrast) {
-    scheme = ColorScheme.fromSeed(seedColor: scheme.primary, brightness: brightness, contrastLevel: 1.0);
-  }
-
-  if (amoled && brightness == Brightness.dark) {
-    scheme = scheme.copyWith(surface: Colors.black);
-  }
-
-  if (DevDesignOverrides.active) {
-    final seed = Color(DevDesignOverrides.seedColor);
-    scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-    if (DevDesignOverrides.amoled && brightness == Brightness.dark) {
-      scheme = scheme.copyWith(surface: Colors.black);
-    }
-  }
-  return scheme;
-}
-
 /// Build the [ThemeData] for the given [ThemePalette] and [Brightness].
 ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accentSeed, bool amoled = false, bool highContrast = false}) {
   final scheme = resolveAppColorScheme(palette, brightness, accentSeed: accentSeed, amoled: amoled, highContrast: highContrast);
-  final radius = DevDesignOverrides.active ? DevDesignOverrides.cornerRadius : RadiusTokens.md;
+  final radius = DevDesignOverrides.active ? DevDesignOverrides.cornerRadius : RadiusTokens.lg;
+  final amoledDark = amoled && brightness == Brightness.dark;
+  final scaffold = amoledDark
+      ? Colors.black
+      : (brightness == Brightness.light
+          ? palette.backgroundLight ?? scheme.surface
+          : palette.backgroundDark ?? scheme.surface);
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     visualDensity: VisualDensity.standard,
-    scaffoldBackgroundColor: (amoled && brightness == Brightness.dark)
-        ? Colors.black
-        : (brightness == Brightness.light
-            ? palette.backgroundLight ?? scheme.surface
-            : palette.backgroundDark ?? scheme.surface),
+    scaffoldBackgroundColor: scaffold,
+    canvasColor: scaffold,
     brightness: brightness,
 
     // Typography - use our custom scale
@@ -73,12 +53,12 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accent
     appBarTheme: AppBarTheme(
       systemOverlayStyle: brightness == Brightness.light
           ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
-      backgroundColor: scheme.surface,
+      backgroundColor: scaffold,
       foregroundColor: scheme.onSurface,
       elevation: 0,
       centerTitle: false,
-      scrolledUnderElevation: 1,
-      surfaceTintColor: scheme.surfaceTint,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
       titleTextStyle: TypographyTokens.titleLarge.copyWith(
         color: scheme.onSurface,
         fontWeight: FontWeight.w600,
@@ -129,13 +109,55 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accent
     // Card theme
     cardTheme: CardThemeData(
       color: scheme.surfaceContainerHigh,
-      surfaceTintColor: scheme.surfaceTint,
+      surfaceTintColor: Colors.transparent,
       shadowColor: scheme.shadow,
-      elevation: ElevationTokens.level1,
+      elevation: ElevationTokens.level0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
       ),
       margin: const EdgeInsets.all(SpacingTokens.sm),
+    ),
+
+    // Popup menu theme
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      elevation: ElevationTokens.level3,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(RadiusTokens.lg),
+      ),
+      textStyle: TypographyTokens.labelLarge.copyWith(color: scheme.onSurface),
+    ),
+
+    // Menu theme
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainerHigh),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(RadiusTokens.lg),
+          ),
+        ),
+      ),
+    ),
+
+    // Checkbox / radio / switch follow the resolved scheme everywhere
+    checkboxTheme: CheckboxThemeData(
+      side: BorderSide(color: scheme.outline, width: 2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(RadiusTokens.xs)),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? scheme.primary : scheme.outline),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? scheme.onPrimary : scheme.outline),
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? scheme.primary : scheme.surfaceContainerHighest),
+      trackOutlineColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? scheme.primary : scheme.outline),
     ),
 
     // Elevated button theme
@@ -293,10 +315,10 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accent
     // Dialog theme
     dialogTheme: DialogThemeData(
       backgroundColor: scheme.surface,
-      surfaceTintColor: scheme.surfaceTint,
+      surfaceTintColor: Colors.transparent,
       elevation: ElevationTokens.level4,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(RadiusTokens.lg),
+        borderRadius: BorderRadius.circular(RadiusTokens.xl),
       ),
       titleTextStyle: TypographyTokens.titleLarge.copyWith(color: scheme.onSurface),
       contentTextStyle: TypographyTokens.bodyMedium.copyWith(color: scheme.onSurface),
@@ -305,7 +327,7 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accent
     // Bottom sheet theme
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: scheme.surface,
-      surfaceTintColor: scheme.surfaceTint,
+      surfaceTintColor: Colors.transparent,
       elevation: ElevationTokens.level4,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(RadiusTokens.xl)),

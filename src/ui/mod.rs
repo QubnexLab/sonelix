@@ -969,6 +969,9 @@ pub struct App {
     /// The media controls' cover as a local file (video id, `file://` path), fetched
     /// through the proxy: Windows would otherwise download the URL itself, directly.
     media_cover: Arc<std::sync::Mutex<Option<(String, String)>>>,
+    /// Whether ytm-rs publishes its playback to the OS's media controls (Windows Quick
+    /// Settings card, taskbar media buttons). Off hides the card; playback is unchanged.
+    disable_media_controls: bool,
 
     // window
     /// Clicking × hides the window to the tray instead of quitting.
@@ -1328,6 +1331,7 @@ impl App {
             proxy_test: Default::default(),
             restart_app: false,
             media_cover: Default::default(),
+            disable_media_controls: get("disable_media_controls").is_some_and(|v| v == "1"),
             radio_pending: None,
             radio_asks: 0,
             radio_top_up: None,
@@ -2660,6 +2664,7 @@ impl eframe::App for App {
         storage.set_string("close_to_tray", b(self.close_to_tray));
         storage.set_string("autostart", self.autostart.key().to_owned());
         storage.set_string("tray_click_plays", b(self.tray_click_plays));
+        storage.set_string("disable_media_controls", b(self.disable_media_controls));
         storage.set_string("mini_x11", b(self.mini_x11));
         storage.set_string("song_notifications", b(self.song_notifications));
         let start = START_PAGES.iter().find(|(.., p)| *p == self.start_page).map_or("home", |(k, ..)| k);

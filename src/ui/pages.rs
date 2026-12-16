@@ -3829,6 +3829,10 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut remote_enabled, tr!("settings-stream-deck"));
         });
         divider(ui);
+        setting_row(ui, tr!("settings-disable-media-controls"), Some(tr!("settings-disable-media-controls-desc")), |ui| {
+            toggle(ui, &mut app.disable_media_controls, tr!("settings-disable-media-controls"));
+        });
+        divider(ui);
         let busy = app.lastfm_busy.load(Ordering::Relaxed);
         let available = crate::lastfm::available();
         let desc = match &app.lastfm_user {

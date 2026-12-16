@@ -1,0 +1,11 @@
+[target.x86_64-linux-android]
+linker = "C:\\Users\\love\\ytm-rs\\mobile\\ffi\\linker-wrapper.bat"
+
+[target.aarch64-linux-android]
+linker = "C:\\Users\\love\\ytm-rs\\mobile\\ffi\\linker-wrapper.bat"
+
+[target.armv7-linux-androideabi]
+linker = "C:\\Users\\love\\ytm-rs\\mobile\\ffi\\linker-wrapper.bat"
+
+[target.i686-linux-android]
+linker = "C:\\Users\\love\\ytm-rs\\mobile\\ffi\\linker-wrapper.bat"

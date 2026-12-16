@@ -47,7 +47,7 @@ If the in-app path is unavailable, download the APK and `SHA256SUMS.txt` from th
 
 ## Stable and pre-release policy
 
-The first public build, 1.1.7, is a pre-release because physical-device update qualification is still pending. It is available on the beta channel. A build is promoted to stable only after:
+The first public build, 1.1.7, is a pre-release because physical-device update qualification is still pending. **1.2.0+13 is a pre-release** available on the beta channel. A build is promoted to stable only after:
 
 - the release asset matches its checksum,
 - the signer matches the published certificate,

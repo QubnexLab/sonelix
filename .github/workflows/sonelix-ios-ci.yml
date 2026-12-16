@@ -51,9 +51,9 @@ jobs:
           grep -q "const int kSonelixVersionCode = $BUILD;" mobile/app/lib/src/update/update_constants.dart
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-        run: |
-          chmod +x build-ios.sh
-          ./build-ios.sh
+      - name: Rust FFI (device + simulator)
+        working-directory: mobile/ffi
+        run: bash ./build-ios.sh
 
       - name: Flutter dependencies
         working-directory: mobile/app
@@ -107,8 +107,6 @@ jobs:
           IPA=$(find . -maxdepth 1 -name '*.ipa' | head -1)
           test -n "$IPA"
           cp "$IPA" Sonelix-iOS.ipa
-          # Keep the iOS manifest separate from the Android release's
-          # SHA256SUMS.txt so uploading an IPA never replaces the APK hash.
           shasum -a 256 Sonelix-iOS.ipa > SHA256SUMS-ios.txt
           shasum -a 256 -c SHA256SUMS-ios.txt
           cat SHA256SUMS-ios.txt

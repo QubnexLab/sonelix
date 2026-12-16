@@ -1,4 +1,4 @@
-﻿<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sonelix Live Studio</title>
 <style>
 body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#111;color:#eee}
@@ -24,6 +24,8 @@ select{width:100%;padding:8px;border-radius:8px;background:#222;color:#eee;borde
       <button onclick="post('/api/flutter-run')">Launch / Attach</button>
       <button onclick="post('/api/hot-reload')">Hot Reload (r)</button>
       <button onclick="post('/api/hot-restart')" class="warn">Hot Restart (R)</button>
+      <button onclick="post('/api/open-devtools')">Open DevTools / Inspector</button>
+      <button onclick="post('/api/auto-reload',{}).then(r=>r.json()).then(j=>alert('auto-reload: '+j.auto_reload))">Toggle Auto-Reload</button>
       <button onclick="post('/api/stop')" class="danger">Stop</button>
     </div>
     <div style="margin-top:8px">
@@ -32,7 +34,8 @@ select{width:100%;padding:8px;border-radius:8px;background:#222;color:#eee;borde
       <button onclick="post('/api/test')">Run Tests</button>
       <button onclick="gitDiff()">Git Diff</button>
     </div>
-    <p><small>Interactive screen: use scrcpy window. Dashboard screenshot is for capture/preview. DevTools/Inspector: run <code>flutter run</code> and open the DevTools URL from logs.</small></p>
+    <p><small>Interactive screen: use scrcpy window. Auto-reload watches <code>mobile/app/lib/**/*.dart</code> and triggers hot reload after edits.</small></p>
+    <div id="devtools" class="small">DevTools: <span id="dt">not captured yet</span></div>
     <h3>Device</h3><pre id="devinfo">loading...</pre>
     <h3>Last result</h3><pre id="meta">loading...</pre>
   </div>
@@ -82,6 +85,7 @@ async function refresh(){
     document.getElementById('devinfo').textContent=j.device?JSON.stringify(j.device,null,2):'No device/emulator detected. Start emulator or connect device.';
     document.getElementById('meta').textContent='last reload: '+(j.last_reload||'-')+'\nlast error: '+(j.last_error||'-');
     document.getElementById('logs').textContent=(j.logs||[]).join('\n');
+    var dt=document.getElementById('dt'); if(dt) dt.innerHTML = j.devtools_url ? '<a href="'+j.devtools_url+'" target="_blank">'+j.devtools_url+'</a>' : (j.status==='running' ? 'running (URL not detected yet)' : 'not running');
     if(j.design) loadDesign(j.design);
   }catch(e){ document.getElementById('logs').textContent='Dashboard API error: '+e; }
 }

@@ -8,6 +8,23 @@ REQUIRED = {"libapp.so", "libflutter.so", "libytm_mobile_ffi.so",
             "libdartjni.so", "libdatastore_shared_counter.so"}
 
 
+def _has_notification_resource(archive: ZipFile, path: Path) -> bool:
+    # Android resource-path shortening renames XML files in APKs (for example,
+    # res/vO.xml). The resource's stable identity lives in resources.arsc.
+    is_aab = path.suffix == ".aab"
+    if is_aab:
+        for name in archive.namelist():
+            if name.startswith("base/res/") and "ic_notification" in name.lower():
+                return True
+        for table in ("base/resources.pb", "base/resources.arsc"):
+            if table in archive.namelist() and b"ic_notification" in archive.read(table):
+                return True
+        return False
+    if "resources.arsc" in archive.namelist():
+        return b"ic_notification" in archive.read("resources.arsc")
+    return False
+
+
 def verify(path):
     split = {"app-arm64-v8a-release.apk": {"arm64-v8a"},
              "app-x86_64-release.apk": {"x86_64"}}
@@ -15,14 +32,14 @@ def verify(path):
     prefix = "base/lib/" if path.suffix == ".aab" else "lib/"
     libraries = {}
     with ZipFile(path) as archive:
-        # Android resource-path shortening renames XML files (for example,
-        # res/vO.xml). The resource's stable identity lives in resources.arsc.
-        table = "base/resources.arsc" if path.suffix == ".aab" else "resources.arsc"
-        if b"ic_notification" not in archive.read(table):
+        if not _has_notification_resource(archive, path):
             raise ValueError(f"{path.name}: media notification resource missing: ic_notification")
         for entry in archive.infolist():
             if entry.filename.startswith(prefix) and entry.filename.endswith(".so"):
-                abi, name = entry.filename.removeprefix(prefix).split("/")
+                parts = entry.filename.removeprefix(prefix).split("/")
+                if len(parts) != 2:
+                    continue
+                abi, name = parts
                 libraries.setdefault(abi, set()).add(name)
     if libraries.keys() != expected:
         raise ValueError(f"{path.name}: expected {sorted(expected)}, found {sorted(libraries)}")

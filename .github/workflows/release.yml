@@ -17,7 +17,7 @@ name: Release
 # published as a prerelease, tagged v<version>-nightly.<date>, with
 # the commits since the last release or nightly as its notes. The app's nightly channel
 # reads those; the latest release is never one of them. Only the newest few are kept.
-# Manual-only in the private Sonelix fork: tag pushes and the inherited nightly
+# Manual-only in the Sonelix fork: tag pushes and the inherited nightly
 # schedule are disabled so no runner minutes or releases happen automatically.
 on:
   workflow_dispatch:

@@ -45,13 +45,15 @@ class UpdateRelease {
         final name = (a['name'] as String? ?? '').trim();
         final url = (a['browser_download_url'] as String? ?? '').trim();
         if (name.isEmpty || url.isEmpty) continue;
-        assets.add(UpdateAsset(
-          name: name,
-          url: url,
-          apiUrl: (a['url'] as String? ?? '').trim(),
-          id: (a['id'] as num?)?.toInt() ?? 0,
-          size: (a['size'] as num?)?.toInt() ?? 0,
-        ));
+        assets.add(
+          UpdateAsset(
+            name: name,
+            url: url,
+            apiUrl: (a['url'] as String? ?? '').trim(),
+            id: (a['id'] as num?)?.toInt() ?? 0,
+            size: (a['size'] as num?)?.toInt() ?? 0,
+          ),
+        );
       }
     }
     return UpdateRelease(
@@ -106,60 +108,46 @@ class UpdateCheckResult {
 abstract class ReleaseSource {
   Future<UpdateCheckResult> fetchLatest({
     required String currentVersion,
-    String? token,
     bool includePrerelease = false,
   });
 }
 
-/// GitHub Releases source for the private distribution repository.
+/// GitHub Releases source for the public Sonelix repository.
 ///
-/// Authentication is optional and only used for the two trusted GitHub hosts
-/// (`api.github.com` and `github.com`). Tokens are never logged or stored here.
+/// Release listing is unauthenticated. Only HTTPS GitHub API and release asset
+/// URLs are accepted; no token is embedded, requested or stored.
 class UpdateService implements ReleaseSource {
   final String owner;
   final String repo;
-  final String currentVersion;
   final HttpClient _client;
 
-  UpdateService({
-    required this.owner,
-    required this.repo,
-    required this.currentVersion,
-    HttpClient? client,
-  }) : _client = client ?? (HttpClient()..connectionTimeout = const Duration(seconds: 10));
+  UpdateService({required this.owner, required this.repo, HttpClient? client})
+    : _client =
+          client ??
+          (HttpClient()..connectionTimeout = const Duration(seconds: 10));
 
   @override
   Future<UpdateCheckResult> fetchLatest({
     required String currentVersion,
-    String? token,
     bool includePrerelease = false,
   }) async {
     try {
-      final releases = includePrerelease
-          ? await _fetchReleaseList(token)
-          : await _fetchLatestRelease(token);
-      if (releases == null) {
-        return const UpdateCheckResult(
-          updateAvailable: false,
-          error: 'No release found. Private releases may require a read-only token.',
-        );
+      final releases = await _fetchReleaseList();
+      if (releases == null || releases.isEmpty) {
+        return const UpdateCheckResult(updateAvailable: false);
       }
-      final candidates = releases.where((r) => r.apkAsset != null).toList();
-      if (candidates.isEmpty) {
-        return const UpdateCheckResult(
-          updateAvailable: false,
-          error: 'No installable APK found in the latest release.',
-        );
-      }
-      var latest = candidates.first;
-      for (final candidate in candidates.skip(1)) {
-        if (isNewer(candidate.version, latest.version)) latest = candidate;
+      final latest = selectLatest(
+        releases,
+        includePrerelease: includePrerelease,
+      );
+      if (latest == null) {
+        return const UpdateCheckResult(updateAvailable: false);
       }
       return UpdateCheckResult(
         latest: latest,
         updateAvailable: isNewer(latest.version, currentVersion),
       );
-    } on UpdateAuthException catch (e) {
+    } on UpdateServiceException catch (e) {
       return UpdateCheckResult(updateAvailable: false, error: e.message);
     } on SocketException {
       return const UpdateCheckResult(
@@ -174,27 +162,30 @@ class UpdateService implements ReleaseSource {
     }
   }
 
-  /// Backwards-compatible helper used by older tests/callers.
-  Future<UpdateCheckResult> check({String? token}) {
-    return fetchLatest(currentVersion: currentVersion, token: token);
+  /// Chooses the newest installable release for the selected channel.
+  ///
+  /// A candidate must ship both the APK and its checksum manifest; an update
+  /// that cannot be verified is never offered.
+  static UpdateRelease? selectLatest(
+    Iterable<UpdateRelease> releases, {
+    required bool includePrerelease,
+  }) {
+    UpdateRelease? latest;
+    for (final release in releases) {
+      if (release.prerelease && !includePrerelease) continue;
+      if (release.apkAsset == null || release.sumsAsset == null) continue;
+      if (latest == null || isNewer(release.version, latest.version)) {
+        latest = release;
+      }
+    }
+    return latest;
   }
 
-  Future<List<UpdateRelease>?> _fetchLatestRelease(String? token) async {
-    final json = await _getJson(
-      Uri.https('api.github.com', '/repos/$owner/$repo/releases/latest'),
-      token,
-    );
-    if (json is! Map<String, dynamic>) return null;
-    final release = UpdateRelease.fromGitHubJson(json);
-    return release == null ? null : [release];
-  }
-
-  Future<List<UpdateRelease>?> _fetchReleaseList(String? token) async {
+  Future<List<UpdateRelease>?> _fetchReleaseList() async {
     final json = await _getJson(
       Uri.https('api.github.com', '/repos/$owner/$repo/releases', {
-        'per_page': '20',
+        'per_page': '30',
       }),
-      token,
     );
     if (json is! List) return null;
     final releases = <UpdateRelease>[];
@@ -207,26 +198,36 @@ class UpdateService implements ReleaseSource {
     return releases;
   }
 
-  Future<dynamic> _getJson(Uri uri, String? token) async {
+  Future<dynamic> _getJson(Uri uri) async {
     final req = await _client.getUrl(uri);
     req.headers.set(HttpHeaders.userAgentHeader, 'Sonelix-Updater');
     req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
-    final cleanToken = token?.trim();
-    if (cleanToken != null && cleanToken.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $cleanToken');
-    }
     final res = await req.close();
     final body = await res.transform(utf8.decoder).join();
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw const UpdateAuthException(
-        'Update check requires authorized access. Add a read-only token in Settings.',
+    if (res.statusCode == 403) {
+      throw const UpdateServiceException(
+        'GitHub rejected the update check. Try again later.',
       );
     }
     if (res.statusCode == 404) return null;
     if (res.statusCode != 200) {
-      throw UpdateAuthException('Update check failed (${res.statusCode}).');
+      throw UpdateServiceException('Update check failed (${res.statusCode}).');
     }
     return jsonDecode(body);
+  }
+
+  /// The lowest version code that may replace [installedCode] for [releaseVersion].
+  ///
+  /// A release tag may carry a build number (`1.1.7+12`); when it does, the
+  /// installed build must advance to at least that number. Otherwise any
+  /// strictly newer build is accepted so a release cannot downgrade the app.
+  static int requiredVersionCode(String releaseVersion, int installedCode) {
+    final floor = installedCode + 1;
+    final parts = releaseVersion.split('+');
+    final releaseBuild = parts.length > 1
+        ? int.tryParse(parts[1].trim())
+        : null;
+    return releaseBuild != null && releaseBuild > floor ? releaseBuild : floor;
   }
 
   static bool isNewer(String latest, String current) {
@@ -259,7 +260,8 @@ class UpdateService implements ReleaseSource {
 
   static String? parseSha256SumFile(String contents, String assetName) {
     for (final line in const LineSplitter().convert(contents)) {
-      final match = RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$').firstMatch(line.trim());
+      final match = RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$')
+          .firstMatch(line.trim());
       if (match == null) continue;
       final name = match.group(2)!.trim().split('/').last;
       if (name == assetName) return match.group(1)!.toLowerCase();
@@ -268,9 +270,10 @@ class UpdateService implements ReleaseSource {
   }
 }
 
-class UpdateAuthException implements Exception {
+class UpdateServiceException implements Exception {
   final String message;
-  const UpdateAuthException(this.message);
+  const UpdateServiceException(this.message);
   @override
   String toString() => message;
 }
+

@@ -1,0 +1,60 @@
+﻿# Updating Sonelix
+
+Sonelix updates from public GitHub Releases. There is no private repository, no access token and no sign-in.
+
+## Release channels
+
+| Channel | What it includes | Default |
+| --- | --- | --- |
+| **Stable** | Published releases that are not marked pre-release | Yes |
+| **Beta** | Stable releases plus pre-releases | No |
+
+Switch channels in **Settings â†’ Updates**. Changing the channel clears the current result and the next check uses the new channel.
+
+The updater lists releases for `QubnexLab/sonelix`, ignores drafts, and chooses the newest release for the channel that ships both an installable APK and `SHA256SUMS.txt`. A release that cannot be verified is skipped rather than offered.
+
+## Automatic and manual checks
+
+- On startup, Sonelix checks when the last successful check is older than 24 hours.
+- **Check for updates** performs a check immediately.
+- Release checks are anonymous requests to `api.github.com`. GitHub may rate-limit a shared address; the app reports that and leaves the current install untouched.
+
+## What the updater verifies
+
+Before Android's installer opens, Sonelix:
+
+1. Requires HTTPS for the release asset and every redirect.
+2. Downloads the APK with bounded retries and supports cancellation.
+3. Downloads `SHA256SUMS.txt` and matches the APK's SHA-256 digest.
+4. Checks the APK package ID is `dev.ytmrs.ytm_mobile`.
+5. Checks the APK version code is at least the version named by the release.
+6. Checks the signing certificate SHA-256 is `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`.
+7. Copies the verified APK to a cache path exposed through a scoped `FileProvider` and hands it to the standard installer.
+
+If any check fails, the file is deleted and the update is not installed. The installed app and its data are untouched.
+
+## Wi-Fi-only downloads
+
+Wi-Fi-only is enabled by default. On mobile data, Sonelix refuses to start a download until the preference is disabled or the device joins Wi-Fi. Local playback and browsing are unaffected.
+
+## Data during an update
+
+An in-place Android update keeps history, favorites, playlists, queue state, settings and local file grants. Android only allows the update because the signing certificate matches. Uninstalling to bypass a signature mismatch deletes this data.
+
+## Manual installation
+
+If the in-app path is unavailable, download the APK and `SHA256SUMS.txt` from the [release page](https://github.com/QubnexLab/sonelix-progress/releases), verify the digest, and install it over the existing app. Do not install a build signed by a different key.
+
+## Stable and pre-release policy
+
+The first public build, 1.1.7, is a pre-release because physical-device update qualification is still pending. It is available on the beta channel. A build is promoted to stable only after:
+
+- the release asset matches its checksum,
+- the signer matches the published certificate,
+- an in-place update from the previous public build has been exercised on a physical Android device,
+- history, favorites and settings survive the update.
+
+## iOS
+
+iOS does not use the APK updater. Distribution, when available, goes through Apple's TestFlight or App Store update path. The repository contains the iOS project and a manual macOS workflow, but no signed IPA is published.
+

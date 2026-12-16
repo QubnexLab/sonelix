@@ -18,3 +18,6 @@ result
 /screenshot*.png
 
 __pycache__/
+
+# Local planning notes, never part of the public tree
+/docs/superpowers/

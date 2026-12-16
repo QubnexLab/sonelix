@@ -1,42 +1,50 @@
-# ytm-rs mobile
+# Sonelix mobile
 
-Flutter client for Android and iOS on top of the same Rust engine the desktop
-app uses (`src/`, included by `mobile/rust` with `#[path]`). The engine is
-reached through a small JSON-over-C ABI (`ytm_invoke` / `ytm_free_string`) in
-`mobile/ffi`, called from a single Dart worker isolate.
+Flutter client for Android and iOS on top of the Rust engine that the desktop app uses (`src/`, included by `mobile/rust` with `#[path]`). The engine is reached through a small JSON-over-C ABI (`ytm_invoke` / `ytm_free_string`) in `mobile/ffi`, called from a single Dart worker isolate.
 
-Licensed GPL-3.0-only, same as the desktop app.
+Licensed GPL-3.0-only, same as the upstream ytm-rs project.
 
 ## Layout
 
 - `mobile/rust` — engine core (rlib) reused by host tests and by the FFI crate.
-- `mobile/ffi` — cdylib (Android) / staticlib (iOS) plus the ABI and log setup.
-- `mobile/app` — Flutter app (Dart UI, just_audio playback, audio_service media
-  session, Keystore/Keychain credential storage).
+- `mobile/ffi` — cdylib for Android, staticlib for iOS, plus the ABI and log setup.
+- `mobile/app` — Flutter app: Dart UI, just_audio playback, audio_service media session, platform keystore access.
+- `mobile/tool` — release verification helpers used by local builds and CI.
 
 ## Android
 
-Prerequisites: Flutter (stable), JDK 21, Android SDK + NDK, Rust targets
-`aarch64-linux-android` and `x86_64-linux-android`.
+Prerequisites:
+
+- Flutter stable and Dart 3.14 or newer
+- JDK 17 or newer (JDK 21 is used locally)
+- Android SDK with compile SDK 36 and NDK r29
+- Rust targets `aarch64-linux-android` and `x86_64-linux-android`
 
 ```powershell
 cd mobile/ffi
 ./build-android.ps1            # release .so for arm64-v8a + x86_64 into jniLibs
+
 cd ../app
+flutter pub get
+flutter analyze --no-pub
+flutter test --no-pub
 flutter build apk --debug --target-platform android-x64     # emulator
 flutter build apk --debug --target-platform android-arm64   # device
 ```
 
-The script links through the NDK clang driver, not `ld.lld` directly: clang
-accepts every flag rustc emits. bindgen paths must use forward slashes.
+The FFI script links through the NDK clang driver, not `ld.lld` directly: clang accepts every flag rustc emits. bindgen paths must use forward slashes.
 
-Release (signed with the local keystore described below):
+### Signed release
 
-From the repository root, `.\mobile\build-release.ps1 -OutputDirectory <path>`
-packages the universal APK, both release splits, and AAB, verifies the APK
-signatures, and writes SHA-256 file digests. Run `flutter pub get` in
-`mobile/app` and build the Rust libraries first. The equivalent Flutter commands
-from `mobile/app` are:
+From the repository root:
+
+```powershell
+.\mobile\build-release.ps1 -OutputDirectory C:\path\outside\repo
+```
+
+The script builds the Rust libraries, the universal APK, both ABI splits and the AAB. It verifies signatures, checks that `arm64-v8a` and `x86_64` are present, and writes SHA-256 digests.
+
+Equivalent Flutter commands from `mobile/app`:
 
 ```powershell
 flutter build apk --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
@@ -46,39 +54,46 @@ flutter build appbundle --release --target-platform android-arm64,android-x64 --
 
 ### Signing
 
-`mobile/app/android/key.properties` is gitignored and points at a keystore
-outside the repository:
+`mobile/app/android/key.properties` is gitignored and points at a keystore outside the repository:
 
 ```
 storePassword=...
 keyPassword=...
-keyAlias=ytm-upload
-storeFile=C:/path/outside/repo/ytm-upload.jks
+keyAlias=...
+storeFile=C:/path/outside/repo/release.jks
 ```
 
-Without that file, release builds fall back to the debug key (this is what CI
-produces). No keystore or password is committed.
+Without that file, release builds fall back to the debug key. Debug-signed builds are for verification only and must never be attached to a public release.
 
-To update the existing `ytm-test` emulator without erasing application data,
-run these from `mobile/app` after `adb devices -l` shows the emulator online:
+The expected official signer is stored in `mobile/app/android/expected-signer.sha256`:
+
+```
+be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57
+```
+
+### Install over an existing build
+
+An in-place update requires the same application ID and signing certificate. To test without erasing data:
 
 ```powershell
-adb -s emulator-5554 emu avd name
-adb -s emulator-5554 shell getprop sys.boot_completed
-adb -s emulator-5554 install -r build/app/outputs/flutter-apk/app-release.apk
-adb -s emulator-5554 shell am start -W -n dev.ytmrs.ytm_mobile/.MainActivity
+adb devices -l
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+adb shell am start -W -n dev.ytmrs.ytm_mobile/.MainActivity
 ```
+
+The debug build uses the `.debug` application ID suffix, so it can coexist with a release build.
 
 ### Network security
 
-`usesCleartextTraffic="false"` with `network_security_config.xml` allowing
-cleartext only for `127.0.0.1`/`localhost`. just_audio serves header-bearing
-streams through a loopback proxy; every other host stays HTTPS-only.
+`usesCleartextTraffic="false"` with `network_security_config.xml` allowing cleartext only for `127.0.0.1`/`localhost`. just_audio serves header-bearing streams through a loopback proxy; every other host stays HTTPS-only.
+
+## Updater
+
+The Android updater reads public GitHub Releases from `QubnexLab/sonelix`. It never asks for a token. See [docs/updater.md](docs/updater.md) for the release contract, channel selection and verification steps.
 
 ## iOS
 
-iOS builds require macOS; nothing iOS-related can be compiled on Windows.
-`.github/workflows/mobile.yml` (macos-15) is the verification path.
+iOS builds require macOS; nothing iOS-related can be compiled on Windows. `.github/workflows/sonelix-ios-ci.yml` is the manual verification path.
 
 ```bash
 cd mobile/ffi
@@ -89,31 +104,35 @@ flutter build ios --simulator --debug
 
 - `ios/RustFFI/ytm_mobile_ffi.podspec` links the XCFramework into Runner.
 - Dart uses `DynamicLibrary.executable()` because the engine is static.
-- `UIBackgroundModes=audio`, AVAudioSession via `audio_session`, Now Playing via
-  `audio_service`, Keychain via `flutter_secure_storage`.
-- CI signs an IPA only when `IOS_CERTIFICATE_BASE64`,
-  `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` and
-  `APPLE_TEAM_ID` secrets are present; otherwise it uploads an unsigned app.
+- `UIBackgroundModes=audio`, AVAudioSession via `audio_session`, Now Playing via `audio_service`, Keychain via `flutter_secure_storage`.
+- CI signs an IPA only when `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` and `IOS_TEAM_ID` secrets are present; otherwise it uploads an unsigned app.
+- iOS updates go through TestFlight or the App Store. The APK updater is Android-only.
 
 ## Playback and background behavior
 
-In the guest Library, **Open local audio** selects one or more audio files
-through the system document picker (`file_selector`). The selected files replace
-the current queue and use the same player and media session as other tracks.
-They do not require a provider session. This opens files for the current queue;
-it does not maintain a permanent imported library.
+In the guest Library, **Open local audio** selects one or more audio files through the system document picker (`file_selector` on iOS, a document channel on Android). The selected files replace the current queue and use the same player and media session as catalog tracks. They do not require a provider session.
 
-`PlayerController` owns the queue and a just_audio player.
-`PlayerAudioHandler` (audio_service) publishes the media session and forwards
-notification / lock-screen / Bluetooth buttons to that same controller.
-`MainActivity` extends `AudioServiceActivity`, so the service shares the app's
-FlutterEngine — a plain `FlutterActivity` makes audio_service spawn a second
-engine and run `main()` again (this once duplicated the Rust worker).
+`PlayerController` owns the queue and a just_audio player. `PlayerAudioHandler` (audio_service) publishes the media session and forwards notification, lock-screen and Bluetooth buttons to that same controller.
 
-## Sign-in and secrets
+`MainActivity` extends `AudioServiceActivity`, so the service shares the app's FlutterEngine. A plain `FlutterActivity` makes audio_service spawn a second engine and run `main()` again, which duplicates the Rust worker.
 
-Mobile runs as a guest. The previous embedded sign-in exported browser session
-cookies and was not a supported account authorization flow. Startup attempts to
-delete the legacy secure-storage entry and WebView cookies without restoring
-the session. Personalized account functionality requires an approved API and
-authorization flow; providing a password does not enable it.
+## Guest mode and privacy
+
+Mobile runs as a guest. The previous embedded sign-in exported browser session cookies and was not a supported account authorization flow. Startup deletes the legacy secure-storage entry and WebView cookies without restoring the session.
+
+Personalized account functionality requires an approved API and authorization flow; providing a password does not enable it. History, favorites, settings and queue state stay in app-private storage. There is no analytics or telemetry SDK.
+
+## Tests
+
+From `mobile/app`:
+
+```powershell
+flutter analyze --no-pub
+flutter test --no-pub --reporter compact
+```
+
+The update tests cover channel selection, semantic version comparison, checksum parsing, checksum failures, signer rejection, Wi-Fi gating, cancellation, path traversal and the install hand-off. Host-side Rust tests live with the engine and FFI crates.
+
+## License
+
+GPL-3.0-only. Sonelix is derived from [ytm-rs](https://github.com/grapedjuice/ytm-rs); see the repository [ATTRIBUTION.md](../ATTRIBUTION.md) and [LICENSE](../LICENSE).

@@ -15,17 +15,16 @@ class FakeSource implements ReleaseSource {
   UpdateCheckResult result;
   int calls = 0;
   bool? lastIncludePrerelease;
-  String? lastToken;
+  String? lastCurrentVersion;
 
   @override
   Future<UpdateCheckResult> fetchLatest({
     required String currentVersion,
-    String? token,
     bool includePrerelease = false,
   }) async {
     calls++;
     lastIncludePrerelease = includePrerelease;
-    lastToken = token;
+    lastCurrentVersion = currentVersion;
     return result;
   }
 }
@@ -43,9 +42,10 @@ class FakePlatform implements UpdatePlatform {
 
   AppInfo info = const AppInfo(
     packageId: kAndroidPackageId,
-    versionName: '1.1.5',
-    versionCode: 9,
-    signerSha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    versionName: '1.1.6',
+    versionCode: 10,
+    signerSha256:
+        'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
   );
 
   @override
@@ -100,7 +100,6 @@ class FakeDownloader implements ApkDownloader {
     UpdateAsset asset, {
     required String destPath,
     required DownloadCancelToken cancelToken,
-    String? token,
     required void Function(int received, int total) onProgress,
   }) async {
     calls++;
@@ -114,20 +113,7 @@ class FakeDownloader implements ApkDownloader {
   }
 }
 
-class FakeTokenStore implements UpdateTokenStore {
-  String? value;
-
-  @override
-  Future<String?> read() async => value;
-
-  @override
-  Future<void> write(String? value) async {
-    final clean = value?.trim();
-    this.value = clean == null || clean.isEmpty ? null : clean;
-  }
-}
-
-UpdateRelease buildRelease({String version = '1.1.6'}) {
+UpdateRelease buildRelease({String version = '1.1.7'}) {
   return UpdateRelease(
     tag: 'v$version',
     version: version,
@@ -138,7 +124,7 @@ UpdateRelease buildRelease({String version = '1.1.6'}) {
   );
 }
 
-UpdateRelease releaseWithAssets({String version = '1.1.6'}) {
+UpdateRelease releaseWithAssets({String version = '1.1.7'}) {
   return UpdateRelease(
     tag: 'v$version',
     version: version,
@@ -172,24 +158,21 @@ void main() {
   late FakeSource source;
   late FakePlatform platform;
   late FakeDownloader downloader;
-  late FakeTokenStore tokens;
   late UpdateController controller;
 
   UpdateController buildController() => UpdateController(
-        source: source,
-        platform: platform,
-        downloader: downloader,
-        tokenStore: tokens,
-        tempDirectory: () async => temp,
-        now: () => now,
-      );
+    source: source,
+    platform: platform,
+    downloader: downloader,
+    tempDirectory: () async => temp,
+    now: () => now,
+  );
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('sonelix-update-test-');
     source = FakeSource(const UpdateCheckResult(updateAvailable: false));
     platform = FakePlatform();
     downloader = FakeDownloader();
-    tokens = FakeTokenStore();
     SharedPreferences.setMockInitialValues({
       kUpdateAutoCheckKey: true,
       kUpdateWifiOnlyKey: true,
@@ -212,9 +195,21 @@ void main() {
     await controller.initialize();
     await controller.checkForUpdates();
     expect(source.calls, 1);
+    expect(source.lastCurrentVersion, '1.1.6+10');
     expect(controller.phase, UpdatePhase.available);
     expect(controller.updateAvailable, isTrue);
-    expect(controller.release?.version, '1.1.6');
+    expect(controller.release?.version, '1.1.7');
+  });
+
+  test('build-only update is available when the version name is unchanged', () async {
+    source.result = UpdateCheckResult(
+      latest: releaseWithAssets(version: '1.1.6+11'),
+      updateAvailable: true,
+    );
+    await controller.initialize();
+    await controller.checkForUpdates();
+    expect(controller.updateAvailable, isTrue);
+    expect(controller.release?.version, '1.1.6+11');
   });
 
   test('pre-release channel is passed to the release source', () async {
@@ -242,8 +237,7 @@ void main() {
   test('checksum mismatch is rejected before verification/install', () async {
     final bytes = utf8.encode('fake-apk-content');
     downloader.apkBytes = bytes;
-    downloader.sumsContent =
-        '${'0' * 64}  Sonelix-Android-universal.apk\n';
+    downloader.sumsContent = '${'0' * 64}  Sonelix-Android-universal.apk\n';
     source.result = UpdateCheckResult(
       latest: releaseWithAssets(),
       updateAvailable: true,
@@ -270,10 +264,24 @@ void main() {
     expect(controller.error, isNull);
     expect(controller.message, contains('Installer opened'));
     expect(platform.installedPath, isNotNull);
-    expect(platform.lastMinVersionCode, 10);
+    expect(platform.lastMinVersionCode, 11);
     expect(platform.lastExpectedPackage, kAndroidPackageId);
     expect(platform.lastExpectedSigner, platform.info.signerSha256);
     expect(downloader.calls, 2);
+  });
+
+  test('release build number raises the minimum version code', () async {
+    final bytes = utf8.encode('fake-apk-content');
+    final digest = sha256.convert(bytes).toString();
+    downloader.apkBytes = bytes;
+    downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
+    source.result = UpdateCheckResult(
+      latest: releaseWithAssets(version: '1.1.7+12'),
+      updateAvailable: true,
+    );
+    await controller.initialize();
+    await controller.downloadAndInstall();
+    expect(platform.lastMinVersionCode, 12);
   });
 
   test('failed native verification never opens the installer', () async {
@@ -282,7 +290,8 @@ void main() {
     downloader.apkBytes = bytes;
     downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
     platform.verifyValid = false;
-    platform.verifyError = 'APK signing certificate does not match the installed Sonelix signer.';
+    platform.verifyError =
+        'APK signing certificate does not match the installed Sonelix signer.';
     source.result = UpdateCheckResult(
       latest: releaseWithAssets(),
       updateAvailable: true,
@@ -305,23 +314,10 @@ void main() {
   });
 
   test('disabled auto-check never contacts the release source', () async {
-    SharedPreferences.setMockInitialValues({
-      kUpdateAutoCheckKey: false,
-    });
+    SharedPreferences.setMockInitialValues({kUpdateAutoCheckKey: false});
     controller = buildController();
     await controller.maybeAutoCheck();
     expect(source.calls, 0);
-  });
-
-  test('token is saved and cleared without being exposed', () async {
-    await controller.initialize();
-    expect(controller.hasToken, isFalse);
-    await controller.saveToken('  read-only-token  ');
-    expect(tokens.value, 'read-only-token');
-    expect(controller.hasToken, isTrue);
-    await controller.saveToken('   ');
-    expect(tokens.value, isNull);
-    expect(controller.hasToken, isFalse);
   });
 
   test('unsafe release tag cannot escape the update directory', () async {
@@ -330,7 +326,7 @@ void main() {
     downloader.apkBytes = bytes;
     downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
     source.result = UpdateCheckResult(
-      latest: releaseWithAssets(version: '1.1.6/../../escape'),
+      latest: releaseWithAssets(version: '1.1.7/../../escape'),
       updateAvailable: true,
     );
     await controller.initialize();
@@ -338,6 +334,6 @@ void main() {
     expect(controller.phase, UpdatePhase.installing);
     final path = platform.installedPath!;
     expect(path.contains('..${Platform.pathSeparator}'), isFalse);
-    expect(path, contains('Sonelix-1.1.6_.._.._escape.apk'));
+    expect(path, contains('Sonelix-1.1.7_.._.._escape.apk'));
   });
 }

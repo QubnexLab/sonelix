@@ -2,7 +2,7 @@ name: Pull request labels
 
 # pull_request_target lets us label pull requests from forks. Both jobs use the
 # trusted base repository and read pull request data through GitHub.
-# Manual-only in the private Sonelix fork: automatic triggers are disabled so
+# Manual-only in the Sonelix fork: automatic triggers are disabled so
 # inherited upstream automation cannot spend runner minutes.
 on:
   workflow_dispatch:

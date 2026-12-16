@@ -1,7 +1,7 @@
 name: Android CI (manual)
 
-# Manual-only: this workflow is prepared for the private Sonelix source repo.
-# It never runs on push, so no paid runner minutes are consumed accidentally.
+# Manual-only. Nothing runs on push or pull request, so no runner minutes are
+# consumed by a fork or a clone. Maintainers dispatch this workflow by hand.
 on:
   workflow_dispatch:
     inputs:
@@ -9,10 +9,14 @@ on:
         description: Build a signed release APK (requires Android signing secrets)
         type: boolean
         default: false
-      upload_to_progress_repo:
-        description: Upload the signed APK + SHA256SUMS.txt (requires build_release)
+      upload_release:
+        description: Publish the signed APK to this repository's GitHub Releases (requires build_release)
         type: boolean
         default: false
+      prerelease:
+        description: Mark the published release as a pre-release
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -21,6 +25,8 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -42,6 +48,19 @@ jobs:
         with:
           ndk-version: r29
           add-to-path: true
+
+      - name: Read and validate version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
+          BUILD=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f2)
+          test -n "$VERSION"
+          test -n "$BUILD"
+          grep -q "const String kSonelixVersion = '$VERSION+$BUILD';" mobile/app/lib/src/update/update_constants.dart
+          grep -q "const String kSonelixVersionName = '$VERSION';" mobile/app/lib/src/update/update_constants.dart
+          grep -q "const int kSonelixVersionCode = $BUILD;" mobile/app/lib/src/update/update_constants.dart
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
 
       - name: Rust FFI (ARM64 + x86_64)
         working-directory: mobile/ffi
@@ -128,6 +147,7 @@ jobs:
           name: sonelix-android-verification
           path: mobile/app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 14
 
       - name: Upload signed release artifact
         if: ${{ inputs.build_release }}
@@ -138,23 +158,59 @@ jobs:
             mobile/app/build/app/outputs/flutter-apk/Sonelix-Android-universal.apk
             mobile/app/build/app/outputs/flutter-apk/SHA256SUMS.txt
           if-no-files-found: error
+          retention-days: 14
 
-      - name: Upload to private progress releases
-        if: ${{ inputs.build_release && inputs.upload_to_progress_repo }}
-        env:
-          GH_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
+  publish:
+    if: ${{ inputs.build_release && inputs.upload_release }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sonelix-android-signed
+          path: artifacts
+
+      - name: Verify checksum before publishing
+        working-directory: artifacts
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "Missing PROGRESS_REPO_TOKEN." >&2
+          sha256sum -c SHA256SUMS.txt
+          test -s Sonelix-Android-universal.apk
+
+      - name: Publish GitHub Release
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          SOURCE_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "Missing version output from the build job." >&2
             exit 1
           fi
-          APK_DIR=mobile/app/build/app/outputs/flutter-apk
-          (cd "$APK_DIR" && sha256sum -c SHA256SUMS.txt)
-          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
-          gh release view "v$VERSION" -R QubnexLab/sonelix-progress >/dev/null 2>&1 || \
-            gh release create "v$VERSION" -R QubnexLab/sonelix-progress --draft \
-              --title "Sonelix v$VERSION" --notes "Prepared by Android CI"
-          gh release upload "v$VERSION" \
-            "$APK_DIR/Sonelix-Android-universal.apk" \
-            "$APK_DIR/SHA256SUMS.txt" \
-            -R QubnexLab/sonelix-progress --clobber
+          TAG="v$VERSION"
+          NOTES="Sonelix $TAG
+
+          Assets: Sonelix-Android-universal.apk and SHA256SUMS.txt.
+          Signer SHA-256: be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57
+          Source: https://github.com/$REPO/commit/$SOURCE_SHA
+
+          Built by the manual Android CI workflow. Debug-signed verification artifacts are not published."
+          if [ "$PRERELEASE" = "true" ]; then
+            NOTES="$NOTES
+
+          This is a pre-release. It is not promoted to stable until an in-place update has been qualified on a physical Android device."
+          fi
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" Sonelix-Android-universal.apk SHA256SUMS.txt -R "$REPO" --clobber
+            gh release edit "$TAG" -R "$REPO" --prerelease="$PRERELEASE"
+          else
+            gh release create "$TAG" -R "$REPO" --target "$SOURCE_SHA" \
+              --title "Sonelix $TAG" --notes "$NOTES" --draft --prerelease="$PRERELEASE"
+            gh release upload "$TAG" Sonelix-Android-universal.apk SHA256SUMS.txt -R "$REPO"
+            gh release edit "$TAG" -R "$REPO" --draft=false --prerelease="$PRERELEASE"
+          fi

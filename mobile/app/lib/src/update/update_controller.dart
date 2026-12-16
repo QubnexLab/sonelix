@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,43 +22,14 @@ enum UpdatePhase {
   error,
 }
 
-abstract class UpdateTokenStore {
-  Future<String?> read();
-  Future<void> write(String? value);
-}
-
-class SecureUpdateTokenStore implements UpdateTokenStore {
-  final FlutterSecureStorage _storage;
-  const SecureUpdateTokenStore([this._storage = const FlutterSecureStorage()]);
-
-  @override
-  Future<String?> read() async {
-    try {
-      return await _storage.read(key: kUpdateTokenKey);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  Future<void> write(String? value) async {
-    if (value == null || value.trim().isEmpty) {
-      await _storage.delete(key: kUpdateTokenKey);
-      return;
-    }
-    await _storage.write(key: kUpdateTokenKey, value: value.trim());
-  }
-}
-
 /// Owns update state, the 24-hour startup check, download progress and the
-/// verified install hand-off. No token is ever written to logs or preferences.
+/// verified install hand-off. Public GitHub Releases require no token.
 class UpdateController extends ChangeNotifier {
   static final UpdateController instance = UpdateController();
 
   final ReleaseSource _source;
   final UpdatePlatform _platform;
   final ApkDownloader _downloader;
-  final UpdateTokenStore _tokenStore;
   final Future<Directory> Function() _tempDirectory;
   final DateTime Function() _now;
 
@@ -67,20 +37,14 @@ class UpdateController extends ChangeNotifier {
     ReleaseSource? source,
     UpdatePlatform? platform,
     ApkDownloader? downloader,
-    UpdateTokenStore? tokenStore,
     Future<Directory> Function()? tempDirectory,
     DateTime Function()? now,
-  })  : _source = source ??
-            UpdateService(
-              owner: kUpdateOwner,
-              repo: kUpdateRepo,
-              currentVersion: kSonelixVersionName,
-            ),
-        _platform = platform ?? MethodChannelUpdatePlatform(),
-        _downloader = downloader ?? HttpApkDownloader(),
-        _tokenStore = tokenStore ?? const SecureUpdateTokenStore(),
-        _tempDirectory = tempDirectory ?? getTemporaryDirectory,
-        _now = now ?? DateTime.now;
+  }) : _source =
+           source ?? UpdateService(owner: kUpdateOwner, repo: kUpdateRepo),
+       _platform = platform ?? MethodChannelUpdatePlatform(),
+       _downloader = downloader ?? HttpApkDownloader(),
+       _tempDirectory = tempDirectory ?? getTemporaryDirectory,
+       _now = now ?? DateTime.now;
 
   UpdatePhase _phase = UpdatePhase.idle;
   UpdateRelease? _release;
@@ -93,7 +57,6 @@ class UpdateController extends ChangeNotifier {
   bool _autoCheck = true;
   bool _wifiOnly = true;
   bool _includePrerelease = false;
-  bool _hasToken = false;
   bool _initialized = false;
   DateTime? _lastCheck;
   DownloadCancelToken? _cancelToken;
@@ -110,7 +73,6 @@ class UpdateController extends ChangeNotifier {
   bool get autoCheck => _autoCheck;
   bool get wifiOnly => _wifiOnly;
   bool get includePrerelease => _includePrerelease;
-  bool get hasToken => _hasToken;
   bool get isAndroid => _platform.isAndroid;
   bool get isIOS => _platform.isIOS;
   bool get iosHandoffAvailable => kIosStoreUrl.isNotEmpty;
@@ -120,14 +82,18 @@ class UpdateController extends ChangeNotifier {
   String get currentVersion => _appInfo?.versionName.isNotEmpty == true
       ? _appInfo!.versionName
       : kSonelixVersionName;
-  int get currentVersionCode =>
-      _appInfo?.versionCode ?? kSonelixVersionCode;
-  String get packageId =>
-      _appInfo?.packageId.isNotEmpty == true ? _appInfo!.packageId : kAndroidPackageId;
+  int get currentVersionCode => _appInfo?.versionCode ?? kSonelixVersionCode;
+  String get packageId => _appInfo?.packageId.isNotEmpty == true
+      ? _appInfo!.packageId
+      : kAndroidPackageId;
   String get displayVersion => '$currentVersion+$currentVersionCode';
 
   bool get updateAvailable =>
-      _release != null && UpdateService.isNewer(_release!.version, currentVersion);
+      _release != null &&
+      UpdateService.isNewer(
+        _release!.version,
+        '$currentVersion+$currentVersionCode',
+      );
 
   bool get busy =>
       _phase == UpdatePhase.checking ||
@@ -149,15 +115,11 @@ class UpdateController extends ChangeNotifier {
       _wifiOnly = prefs.getBool(kUpdateWifiOnlyKey) ?? true;
       _includePrerelease = prefs.getBool(kUpdatePrereleaseKey) ?? false;
       final millis = prefs.getInt(kUpdateLastCheckKey);
-      _lastCheck = millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+      _lastCheck = millis == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(millis);
     } catch (_) {
       // Defaults remain usable if preferences are unavailable.
-    }
-    try {
-      final token = await _tokenStore.read();
-      _hasToken = token != null && token.trim().isNotEmpty;
-    } catch (_) {
-      _hasToken = false;
     }
     _initialized = true;
     notifyListeners();
@@ -185,10 +147,8 @@ class UpdateController extends ChangeNotifier {
     _message = manual ? 'Checking for updates...' : null;
     notifyListeners();
     try {
-      final token = await _tokenStore.read();
       final result = await _source.fetchLatest(
-        currentVersion: currentVersion,
-        token: token,
+        currentVersion: '$currentVersion+$currentVersionCode',
         includePrerelease: _includePrerelease,
       );
       await _recordCheck();
@@ -204,6 +164,10 @@ class UpdateController extends ChangeNotifier {
       if (result.updateAvailable) {
         _phase = UpdatePhase.available;
         _message = 'Update available: ${result.latest!.version}';
+        _error = null;
+      } else if (result.latest == null) {
+        _phase = UpdatePhase.upToDate;
+        _message = 'No release is available for this channel yet.';
         _error = null;
       } else {
         _phase = UpdatePhase.upToDate;
@@ -234,7 +198,8 @@ class UpdateController extends ChangeNotifier {
     }
     if (!_platform.isAndroid) {
       _phase = UpdatePhase.available;
-      _message = 'iOS updates are delivered through TestFlight or the App Store.';
+      _message =
+          'iOS updates are delivered through TestFlight or the App Store.';
       _error = null;
       notifyListeners();
       return;
@@ -265,12 +230,15 @@ class UpdateController extends ChangeNotifier {
       return;
     }
 
-    final token = await _tokenStore.read();
     final temp = await _tempDirectory();
     final dir = Directory('${temp.path}${Platform.pathSeparator}updates');
     await dir.create(recursive: true);
-    final safeVersion = release.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
-    final apkPath = '${dir.path}${Platform.pathSeparator}Sonelix-$safeVersion.apk';
+    final safeVersion = release.version.replaceAll(
+      RegExp(r'[^0-9A-Za-z._-]'),
+      '_',
+    );
+    final apkPath =
+        '${dir.path}${Platform.pathSeparator}Sonelix-$safeVersion.apk';
     final sumsPath = '${dir.path}${Platform.pathSeparator}SHA256SUMS.txt';
     await _deleteQuietly(File(apkPath));
     await _deleteQuietly(File(sumsPath));
@@ -288,14 +256,12 @@ class UpdateController extends ChangeNotifier {
         apk,
         destPath: apkPath,
         cancelToken: _cancelToken!,
-        token: token,
         onProgress: (received, total) => _onProgress(received, total),
       );
       await _downloader.download(
         sums,
         destPath: sumsPath,
         cancelToken: _cancelToken!,
-        token: token,
         onProgress: (_, _) {},
       );
       if (_cancelToken?.isCancelled == true) throw const UpdateCancelled();
@@ -324,7 +290,10 @@ class UpdateController extends ChangeNotifier {
       final verification = await _platform.verifyApk(
         path: apkPath,
         expectedPackageId: packageId,
-        minVersionCode: currentVersionCode + 1,
+        minVersionCode: UpdateService.requiredVersionCode(
+          release.version,
+          currentVersionCode,
+        ),
         expectedSignerSha256: _appInfo?.signerSha256 ?? '',
       );
       if (!verification.valid) {
@@ -342,7 +311,8 @@ class UpdateController extends ChangeNotifier {
       final install = await _platform.installApk(apkPath);
       if (install.needsPermission) {
         _phase = UpdatePhase.available;
-        _message = 'Allow Sonelix to install unknown apps, then tap Install again.';
+        _message =
+            'Allow Sonelix to install unknown apps, then tap Install again.';
         _error = null;
         notifyListeners();
         return;
@@ -429,21 +399,14 @@ class UpdateController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> saveToken(String? value) async {
-    await _tokenStore.write(value);
-    final token = await _tokenStore.read();
-    _hasToken = token != null && token.trim().isNotEmpty;
-    notifyListeners();
-  }
-
-  /// Used only to pre-fill the obscured token dialog. Never log the result.
-  Future<String?> readTokenForEditing() => _tokenStore.read();
-
   Future<void> _recordCheck() async {
     _lastCheck = _now();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(kUpdateLastCheckKey, _lastCheck!.millisecondsSinceEpoch);
+      await prefs.setInt(
+        kUpdateLastCheckKey,
+        _lastCheck!.millisecondsSinceEpoch,
+      );
     } catch (_) {}
   }
 
@@ -452,7 +415,8 @@ class UpdateController extends ChangeNotifier {
     _total = total;
     _progress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
     final now = _now();
-    if (now.difference(_lastProgressNotify) >= const Duration(milliseconds: 120)) {
+    if (now.difference(_lastProgressNotify) >=
+        const Duration(milliseconds: 120)) {
       _lastProgressNotify = now;
       notifyListeners();
     }

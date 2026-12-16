@@ -26,32 +26,30 @@ abstract class ApkDownloader {
     UpdateAsset asset, {
     required String destPath,
     required DownloadCancelToken cancelToken,
-    String? token,
     required void Function(int received, int total) onProgress,
   });
 }
 
-/// Streams a release asset to disk with bounded retries and cancellation.
+/// Streams a public release asset to disk with bounded retries and cancellation.
 ///
-/// A token is attached only when the request host is a GitHub API host. Redirect
-/// targets (GitHub's signed asset storage) are followed without the token so
-/// credentials never leak to an unrelated origin.
+/// Every URL, including redirect targets, must be HTTPS. Redirects are followed
+/// without adding credentials because public release assets need none.
 class HttpApkDownloader implements ApkDownloader {
   final HttpClient _client;
   final int maxAttempts;
 
   HttpApkDownloader({HttpClient? client, this.maxAttempts = 3})
-      : _client = client ??
-            (HttpClient()
-              ..connectionTimeout = const Duration(seconds: 15)
-              ..idleTimeout = const Duration(seconds: 15));
+    : _client =
+          client ??
+          (HttpClient()
+            ..connectionTimeout = const Duration(seconds: 15)
+            ..idleTimeout = const Duration(seconds: 15));
 
   @override
   Future<String> download(
     UpdateAsset asset, {
     required String destPath,
     required DownloadCancelToken cancelToken,
-    String? token,
     required void Function(int received, int total) onProgress,
   }) async {
     final file = File(destPath);
@@ -60,13 +58,7 @@ class HttpApkDownloader implements ApkDownloader {
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       if (cancelToken.isCancelled) throw const UpdateCancelled();
       try {
-        await _downloadOnce(
-          asset,
-          file,
-          cancelToken,
-          token,
-          onProgress,
-        );
+        await _downloadOnce(asset, file, cancelToken, onProgress);
         return destPath;
       } on UpdateCancelled {
         await _deleteQuietly(file);
@@ -83,22 +75,22 @@ class HttpApkDownloader implements ApkDownloader {
         await Future<void>.delayed(Duration(seconds: attempt));
       }
     }
-    throw UpdateDownloadException('Download failed after $maxAttempts attempts: $lastError');
+    throw UpdateDownloadException(
+      'Download failed after $maxAttempts attempts: $lastError',
+    );
   }
 
   Future<void> _downloadOnce(
     UpdateAsset asset,
     File file,
     DownloadCancelToken cancelToken,
-    String? token,
     void Function(int received, int total) onProgress,
   ) async {
-    final cleanToken = token?.trim();
-    var uri = _initialUri(asset, cleanToken);
+    var uri = _initialUri(asset);
     HttpClientResponse? response;
     for (var redirects = 0; redirects <= 5; redirects++) {
       if (cancelToken.isCancelled) throw const UpdateCancelled();
-      final response_ = await _open(uri, cleanToken);
+      final response_ = await _open(uri);
       final status = response_.statusCode;
       if (status == HttpStatus.movedPermanently ||
           status == HttpStatus.movedTemporarily ||
@@ -107,7 +99,9 @@ class HttpApkDownloader implements ApkDownloader {
         final location = response_.headers.value(HttpHeaders.locationHeader);
         await response_.drain<void>();
         if (location == null || location.isEmpty) {
-          throw const UpdateDownloadException('Download redirect was missing a location.');
+          throw const UpdateDownloadException(
+            'Download redirect was missing a location.',
+          );
         }
         uri = uri.resolve(location);
         response = null;
@@ -117,25 +111,35 @@ class HttpApkDownloader implements ApkDownloader {
       break;
     }
     if (response == null) {
-      throw const UpdateDownloadException('Download redirected too many times.', retryable: false);
+      throw const UpdateDownloadException(
+        'Download redirected too many times.',
+        retryable: false,
+      );
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
       await response.drain<void>();
       throw const UpdateDownloadException(
-        'Download requires authorized access. Add a read-only token in Settings.',
+        'The release host denied the download. Try again later.',
         retryable: false,
       );
     }
     if (response.statusCode == 404) {
       await response.drain<void>();
-      throw const UpdateDownloadException('Release asset was not found.', retryable: false);
+      throw const UpdateDownloadException(
+        'Release asset was not found.',
+        retryable: false,
+      );
     }
     if (response.statusCode != HttpStatus.ok) {
       await response.drain<void>();
-      throw UpdateDownloadException('Download failed (${response.statusCode}).');
+      throw UpdateDownloadException(
+        'Download failed (${response.statusCode}).',
+      );
     }
 
-    final total = response.contentLength > 0 ? response.contentLength : asset.size;
+    final total = response.contentLength > 0
+        ? response.contentLength
+        : asset.size;
     final sink = file.openWrite();
     var received = 0;
     try {
@@ -158,19 +162,24 @@ class HttpApkDownloader implements ApkDownloader {
     }
   }
 
-  Uri _initialUri(UpdateAsset asset, String? token) {
-    final useApi = token != null &&
-        token.isNotEmpty &&
-        asset.apiUrl.isNotEmpty &&
-        _isTrusted(Uri.parse(asset.apiUrl));
-    final uri = Uri.parse(useApi ? asset.apiUrl : asset.url);
+  Uri _initialUri(UpdateAsset asset) {
+    final uri = Uri.parse(asset.url);
     if (uri.scheme != 'https') {
-      throw const UpdateDownloadException('Refusing a non-HTTPS download.', retryable: false);
+      throw const UpdateDownloadException(
+        'Refusing a non-HTTPS download.',
+        retryable: false,
+      );
     }
     return uri;
   }
 
-  Future<HttpClientResponse> _open(Uri uri, String? token) async {
+  Future<HttpClientResponse> _open(Uri uri) async {
+    if (uri.scheme != 'https') {
+      throw const UpdateDownloadException(
+        'Refusing a non-HTTPS download.',
+        retryable: false,
+      );
+    }
     final req = await _client.getUrl(uri);
     req.followRedirects = false;
     req.headers.set(HttpHeaders.userAgentHeader, 'Sonelix-Updater');
@@ -178,15 +187,7 @@ class HttpApkDownloader implements ApkDownloader {
       HttpHeaders.acceptHeader,
       uri.host == 'api.github.com' ? 'application/octet-stream' : '*/*',
     );
-    if (token != null && token.isNotEmpty && _isTrusted(uri)) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-    }
     return req.close();
-  }
-
-  bool _isTrusted(Uri uri) {
-    if (uri.scheme != 'https') return false;
-    return uri.host == 'api.github.com' || uri.host == 'github.com';
   }
 
   Future<void> _deleteQuietly(File file) async {

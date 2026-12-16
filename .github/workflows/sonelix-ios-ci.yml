@@ -1,8 +1,7 @@
 name: iOS CI (manual)
 
-# Manual-only: prepared for the private Sonelix source repository.
-# Unsigned compilation can run without secrets. A signed IPA requires Apple
-# signing secrets configured in the private repo; none are committed here.
+# Manual-only. Nothing runs on push or pull request. macOS runners are paid, so
+# dispatch this workflow only with an approved Apple signing setup.
 on:
   workflow_dispatch:
     inputs:
@@ -10,10 +9,14 @@ on:
         description: Build a signed IPA (requires Apple signing secrets)
         type: boolean
         default: false
-      upload_to_progress_repo:
-        description: Upload signed IPA + SHA256SUMS-ios.txt to sonelix-progress (requires build_signed_ipa)
+      upload_release:
+        description: Attach the signed IPA to this repository's GitHub Releases (requires build_signed_ipa)
         type: boolean
         default: false
+      prerelease:
+        description: Mark the published release as a pre-release
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -22,6 +25,8 @@ jobs:
   ios:
     runs-on: macos-15
     timeout-minutes: 75
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +38,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
+      - name: Read and validate version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
+          BUILD=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f2)
+          test -n "$VERSION"
+          test -n "$BUILD"
+          grep -q "const String kSonelixVersion = '$VERSION+$BUILD';" mobile/app/lib/src/update/update_constants.dart
+          grep -q "const String kSonelixVersionName = '$VERSION';" mobile/app/lib/src/update/update_constants.dart
+          grep -q "const int kSonelixVersionCode = $BUILD;" mobile/app/lib/src/update/update_constants.dart
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Rust FFI (device + simulator)
         working-directory: mobile/ffi
@@ -81,43 +98,80 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           flutter build ipa --release --export-method app-store-connect
 
-      - name: Checksum
+      - name: Checksum signed IPA
+        if: ${{ inputs.build_signed_ipa }}
         working-directory: mobile/app
         run: |
-          if [ -d build/ios/ipa ]; then
-            cd build/ios/ipa
-            for ipa in *.ipa; do
-              cp "$ipa" Sonelix-iOS.ipa
-            done
-            # Keep the iOS manifest separate from the Android release's
-            # SHA256SUMS.txt so uploading an IPA never replaces the APK hash.
-            sha256sum Sonelix-iOS.ipa > SHA256SUMS-ios.txt
-            cat SHA256SUMS-ios.txt
-          fi
+          test -d build/ios/ipa
+          cd build/ios/ipa
+          IPA=$(find . -maxdepth 1 -name '*.ipa' | head -1)
+          test -n "$IPA"
+          cp "$IPA" Sonelix-iOS.ipa
+          # Keep the iOS manifest separate from the Android release's
+          # SHA256SUMS.txt so uploading an IPA never replaces the APK hash.
+          shasum -a 256 Sonelix-iOS.ipa > SHA256SUMS-ios.txt
+          shasum -a 256 -c SHA256SUMS-ios.txt
+          cat SHA256SUMS-ios.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: sonelix-ios
           path: |
-            mobile/app/build/ios/archive/**/*.xcarchive
             mobile/app/build/ios/ipa/*.ipa
             mobile/app/build/ios/ipa/SHA256SUMS-ios.txt
           if-no-files-found: warn
+          retention-days: 14
 
-      - name: Upload to private progress releases
-        if: ${{ inputs.upload_to_progress_repo && inputs.build_signed_ipa }}
-        env:
-          GH_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
+  publish:
+    if: ${{ inputs.build_signed_ipa && inputs.upload_release }}
+    needs: ios
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sonelix-ios
+          path: artifacts
+
+      - name: Verify checksum before publishing
+        working-directory: artifacts
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "Missing PROGRESS_REPO_TOKEN." >&2
+          sha256sum -c SHA256SUMS-ios.txt
+          test -s Sonelix-iOS.ipa
+
+      - name: Publish GitHub Release
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.ios.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          SOURCE_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "Missing version output from the build job." >&2
             exit 1
           fi
-          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
-          gh release view "v$VERSION" -R QubnexLab/sonelix-progress >/dev/null 2>&1 || \
-            gh release create "v$VERSION" -R QubnexLab/sonelix-progress --draft \
-              --title "Sonelix v$VERSION" --notes "Prepared by iOS CI"
-          gh release upload "v$VERSION" \
-            mobile/app/build/ios/ipa/Sonelix-iOS.ipa \
-            mobile/app/build/ios/ipa/SHA256SUMS-ios.txt \
-            -R QubnexLab/sonelix-progress --clobber
+          TAG="v$VERSION"
+          NOTES="Sonelix $TAG
+
+          Assets: Sonelix-iOS.ipa and SHA256SUMS-ios.txt.
+          Source: https://github.com/$REPO/commit/$SOURCE_SHA
+
+          Signed with Apple distribution credentials for App Store Connect. Upload to TestFlight is a separate, approved step. No unsigned IPA is published."
+          if [ "$PRERELEASE" = "true" ]; then
+            NOTES="$NOTES
+
+          This is a pre-release."
+          fi
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" Sonelix-iOS.ipa SHA256SUMS-ios.txt -R "$REPO" --clobber
+            gh release edit "$TAG" -R "$REPO" --prerelease="$PRERELEASE"
+          else
+            gh release create "$TAG" -R "$REPO" --target "$SOURCE_SHA" \
+              --title "Sonelix $TAG" --notes "$NOTES" --draft --prerelease="$PRERELEASE"
+            gh release upload "$TAG" Sonelix-iOS.ipa SHA256SUMS-ios.txt -R "$REPO"
+            gh release edit "$TAG" -R "$REPO" --draft=false --prerelease="$PRERELEASE"
+          fi

@@ -130,11 +130,17 @@ class _YtmAppState extends State<YtmApp> {
           },
           themeAnimationDuration: _themeController.reduceMotion
               ? Duration.zero
-              : Duration(milliseconds: (200 * (DevDesignOverrides.enabled ? DevDesignOverrides.animationScale : 1.0)).round()),
+              : Duration(milliseconds: (200 * (DevDesignOverrides.active ? DevDesignOverrides.animationScale : 1.0)).round()),
           debugShowCheckedModeBanner: false,
-          theme: buildTheme(_themeController.palette, Brightness.light),
-          darkTheme: buildTheme(_themeController.palette, Brightness.dark),
-          themeMode: DevDesignOverrides.enabled && DevDesignOverrides.themeMode != 'system'
+          theme: buildTheme(_themeController.palette, Brightness.light,
+              accentSeed: _themeController.accentSeed,
+              amoled: _themeController.amoled,
+              highContrast: _themeController.highContrast),
+          darkTheme: buildTheme(_themeController.palette, Brightness.dark,
+              accentSeed: _themeController.accentSeed,
+              amoled: _themeController.amoled,
+              highContrast: _themeController.highContrast),
+          themeMode: DevDesignOverrides.active && DevDesignOverrides.themeMode != 'system'
               ? (DevDesignOverrides.themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light)
               : _themeModeFromBrightness(_themeController.brightnessMode),
           localizationsDelegates: const [

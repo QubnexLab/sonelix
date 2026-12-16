@@ -86,9 +86,9 @@ void showSettingsSheet(BuildContext context) {
                         onSelected: player.setSpeed,
                         itemBuilder: (_) => [
                           for (final rate in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                            PopupMenuItem(value: rate, child: Text('$rate×')),
+                            PopupMenuItem(value: rate, child: Text('${rate}x')),
                         ],
-                        child: Text('${snapshot.data}×'),
+                        child: Text('${snapshot.data}x'),
                       ),
                     ),
                   ),
@@ -116,43 +116,88 @@ void showSettingsSheet(BuildContext context) {
                 _SettingsGroup(title: tr(context, 'settings-appearance'), children: [
                 Text(tr(context, 'ui-theme'), style: TypographyTokens.labelLarge),
                 const SizedBox(height: SpacingTokens.sm),
-                Wrap(
-                  spacing: SpacingTokens.sm,
-                  runSpacing: SpacingTokens.sm,
-                  children: controller.availableThemeNames.map((name) {
-                    return ChoiceChip(
-                      label: Text(name == 'YTM-RS' ? tr(context, 'mobile-theme-classic') : name),
-                      selected: controller.currentThemeName == name,
-                      onSelected: (_) => controller.setTheme(name),
-                    );
-                  }).toList(),
+                SizedBox(
+                  height: 118,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: kAllPalettes.length,
+                    separatorBuilder: (context, index) => const SizedBox(width: SpacingTokens.sm),
+                    itemBuilder: (context, index) {
+                      final p = kAllPalettes[index];
+                      final selected = controller.currentThemeName == p.name;
+                      final scheme = controller.effectiveBrightness == Brightness.dark ? p.darkScheme() : p.lightScheme();
+                      return Semantics(
+                        button: true,
+                        selected: selected,
+                        label: 'Theme ${p.name}',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(RadiusTokens.md),
+                          onTap: () => controller.setTheme(p.name),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: 112,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: scheme.surface,
+                              borderRadius: BorderRadius.circular(RadiusTokens.md),
+                              border: Border.all(
+                                color: selected ? scheme.primary : scheme.outlineVariant,
+                                width: selected ? 2 : 1,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(children: [
+                                  _swatch(scheme.primary),
+                                  const SizedBox(width: 6),
+                                  _swatch(scheme.secondary),
+                                  const SizedBox(width: 6),
+                                  _swatch(scheme.tertiary),
+                                  const Spacer(),
+                                  if (selected) Icon(Icons.check_circle, size: 18, color: scheme.primary),
+                                ]),
+                                const Spacer(),
+                                Container(height: 8, width: 72, decoration: BoxDecoration(color: scheme.onSurface.withValues(alpha: 0.75), borderRadius: BorderRadius.circular(99))),
+                                const SizedBox(height: 6),
+                                Container(height: 6, width: 48, decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(99))),
+                                const SizedBox(height: 8),
+                                Text(
+                                  p.name == 'YTM-RS' ? tr(context, 'mobile-theme-classic') : p.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TypographyTokens.labelSmall.copyWith(color: scheme.onSurface, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
                 const SizedBox(height: SpacingTokens.lg),
                 Text('Brightness', style: TypographyTokens.labelLarge),
                 const SizedBox(height: SpacingTokens.sm),
                 SegmentedButton<BrightnessMode>(
                   segments: const [
-                    ButtonSegment(
-                      value: BrightnessMode.system,
-                      label: Text('System'),
-                      icon: Icon(Icons.brightness_auto_outlined),
-                    ),
-                    ButtonSegment(
-                      value: BrightnessMode.light,
-                      label: Text('Light'),
-                      icon: Icon(Icons.light_mode_outlined),
-                    ),
-                    ButtonSegment(
-                      value: BrightnessMode.dark,
-                      label: Text('Dark'),
-                      icon: Icon(Icons.dark_mode_outlined),
-                    ),
+                    ButtonSegment(value: BrightnessMode.system, label: Text('System'), icon: Icon(Icons.brightness_auto_outlined)),
+                    ButtonSegment(value: BrightnessMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
+                    ButtonSegment(value: BrightnessMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
                   ],
                   selected: {controller.brightnessMode},
                   onSelectionChanged: (selection) {
                     controller.setBrightnessMode(selection.first);
                   },
                 ),
+                SwitchListTile.adaptive(
+                  title: const Text('AMOLED black (dark mode)'),
+                  subtitle: const Text('Pure black surfaces for OLED screens'),
+                  value: controller.amoled, onChanged: controller.setAmoled),
+                SwitchListTile.adaptive(
+                  title: const Text('High contrast'),
+                  subtitle: const Text('Stronger color contrast for readability'),
+                  value: controller.highContrast, onChanged: controller.setHighContrast),
                 SwitchListTile.adaptive(
                   title: Text(tr(context, 'mobile-translucency')),
                   value: controller.translucent, onChanged: controller.setTranslucent),
@@ -162,13 +207,37 @@ void showSettingsSheet(BuildContext context) {
                 if (controller.palette == kStudioPalette) SwitchListTile.adaptive(
                   title: Text(tr(context, 'mobile-animated-artwork')),
                   value: controller.animatedArtwork, onChanged: controller.setAnimatedArtwork),
+                const SizedBox(height: SpacingTokens.sm),
+                Text('Accent color', style: TypographyTokens.labelLarge),
+                const SizedBox(height: SpacingTokens.sm),
+                Wrap(
+                  spacing: SpacingTokens.sm,
+                  runSpacing: SpacingTokens.sm,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Theme default'),
+                      selected: controller.accentSeed == null,
+                      onSelected: (_) => controller.setAccentSeed(null),
+                    ),
+                    for (final color in const [
+                      Color(0xFF6A5AE0), Color(0xFFE85C9A), Color(0xFF1E88E5),
+                      Color(0xFF2E9B6A), Color(0xFFF0A03A), Color(0xFFE62117),
+                      Color(0xFF00A3A3), Color(0xFF8E8E93),
+                    ])
+                      _AccentDot(
+                        color: color,
+                        selected: controller.accentSeed?.toARGB32() == color.toARGB32(),
+                        onTap: () => controller.setAccentSeed(color),
+                      ),
+                  ],
+                ),
                 ]),
                 _SettingsGroup(title: tr(context, 'settings-general'), children: [
                   const UpdateSettingsSection(),
                   const Divider(),
                   ListTile(leading: const Icon(Icons.info_outline),
                     title: Text(tr(context, 'settings-about')),
-                    subtitle: const Text('Sonelix · QubnexLab'),
+                    subtitle: const Text('Sonelix ? QubnexLab'),
                     onTap: () => showAboutDialog(context: context, applicationName: 'Sonelix',
                       applicationLegalese: 'GPL-3.0-only',
                       children: [Text(tr(context, 'mobile-brand-credit')),
@@ -181,6 +250,39 @@ void showSettingsSheet(BuildContext context) {
       },
     ),
   );
+}
+
+Widget _swatch(Color color) => Container(
+  width: 16, height: 16,
+  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+);
+
+class _AccentDot extends StatelessWidget {
+  const _AccentDot({required this.color, required this.selected, required this.onTap});
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Accent color',
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 34, height: 34,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: selected ? Theme.of(context).colorScheme.onSurface : Colors.transparent, width: 2),
+          ),
+          child: selected ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
+        ),
+      ),
+    );
+  }
 }
 
 class _SettingsGroup extends StatelessWidget {

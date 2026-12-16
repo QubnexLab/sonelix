@@ -37,9 +37,15 @@ class ThemeController extends ChangeNotifier {
   bool _translucent = true;
   bool _reduceMotion = false;
   bool _animatedArtwork = true;
+  bool _amoled = false;
+  bool _highContrast = false;
+  Color? _accentSeed;
   bool get animatedArtwork => _animatedArtwork;
   bool get translucent => _translucent;
   bool get reduceMotion => _reduceMotion;
+  bool get amoled => _amoled;
+  bool get highContrast => _highContrast;
+  Color? get accentSeed => _accentSeed;
 
   /// Current theme palette.
   ThemePalette get palette => _palette;
@@ -80,6 +86,10 @@ class ThemeController extends ChangeNotifier {
     _translucent = prefs.getBool('appearance_translucency') ?? true;
     _reduceMotion = prefs.getBool('appearance_reduce_motion') ?? false;
     _animatedArtwork = prefs.getBool('appearance_animated_artwork') ?? true;
+    _amoled = prefs.getBool('appearance_amoled') ?? false;
+    _highContrast = prefs.getBool('appearance_high_contrast') ?? false;
+    final accent = prefs.getInt('appearance_accent_seed');
+    _accentSeed = accent == null ? null : Color(accent);
     final themeName = prefs.getString(_kThemeNameKey);
     final brightnessIndex = prefs.getInt(_kBrightnessKey);
 
@@ -117,6 +127,29 @@ class ThemeController extends ChangeNotifier {
     _animatedArtwork = enabled;
     notifyListeners();
     await (await SharedPreferences.getInstance()).setBool('appearance_animated_artwork', enabled);
+  }
+
+  Future<void> setAmoled(bool enabled) async {
+    _amoled = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('appearance_amoled', enabled);
+  }
+
+  Future<void> setHighContrast(bool enabled) async {
+    _highContrast = enabled;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('appearance_high_contrast', enabled);
+  }
+
+  Future<void> setAccentSeed(Color? color) async {
+    _accentSeed = color;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (color == null) {
+      await prefs.remove('appearance_accent_seed');
+    } else {
+      await prefs.setInt('appearance_accent_seed', color.toARGB32());
+    }
   }
 
   Future<void> setTheme(String name) async {

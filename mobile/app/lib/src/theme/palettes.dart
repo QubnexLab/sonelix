@@ -226,6 +226,104 @@ const ThemePalette kClassicPalette = ThemePalette(
   errorDark: Color(0xFFEF5350),
 );
 
+/// 8. Midnight Violet - deep violet with soft lavender highlights.
+const ThemePalette kMidnightVioletPalette = ThemePalette(
+  name: 'Midnight Violet',
+  titleSize: 26, artistSize: 16, titleAlignment: TextAlign.start,
+  coverRadius: 16, coverShadow: 0.35, coverBlur: 36,
+  seedLight: Color(0xFF6D4CFF),
+  seedDark: Color(0xFFB9A7FF),
+  primaryLight: Color(0xFF5B3FE0),
+  primaryDark: Color(0xFFCCBEFF),
+  secondaryLight: Color(0xFF7A5AF8),
+  secondaryDark: Color(0xFFD8CCFF),
+  surfaceLight: Color(0xFFFCFAFF),
+  surfaceDark: Color(0xFF17132A),
+  backgroundLight: Color(0xFFF6F2FF),
+  backgroundDark: Color(0xFF0F0B1D),
+);
+
+/// 9. Rose Aurora - rose/magenta with warm dusk tones.
+const ThemePalette kRoseAuroraPalette = ThemePalette(
+  name: 'Rose Aurora',
+  titleSize: 24, artistSize: 16, titleAlignment: TextAlign.start,
+  coverRadius: 18, coverShadow: 0.30, coverBlur: 30,
+  seedLight: Color(0xFFE85C9A),
+  seedDark: Color(0xFFFFA9C9),
+  primaryLight: Color(0xFFD94A8B),
+  primaryDark: Color(0xFFFFB3D1),
+  secondaryLight: Color(0xFFB63D73),
+  secondaryDark: Color(0xFFFFC7DD),
+  surfaceLight: Color(0xFFFFFBFD),
+  surfaceDark: Color(0xFF26141D),
+  backgroundLight: Color(0xFFFFF5F8),
+  backgroundDark: Color(0xFF170C12),
+);
+
+/// 10. Ocean Blue - calm blue/teal inspired by ocean surfaces.
+const ThemePalette kOceanBluePalette = ThemePalette(
+  name: 'Ocean Blue',
+  titleSize: 24, artistSize: 16, coverRadius: 14, coverShadow: 0.28,
+  seedLight: Color(0xFF1E88E5),
+  seedDark: Color(0xFF8CC8FF),
+  primaryLight: Color(0xFF1976D2),
+  primaryDark: Color(0xFF9DD2FF),
+  secondaryLight: Color(0xFF0F6A8F),
+  secondaryDark: Color(0xFF7FD3E8),
+  surfaceLight: Color(0xFFF9FCFF),
+  surfaceDark: Color(0xFF0F1B26),
+  backgroundLight: Color(0xFFF2F8FF),
+  backgroundDark: Color(0xFF08121A),
+);
+
+/// 11. Emerald Forest - natural green with restrained contrast.
+const ThemePalette kEmeraldForestPalette = ThemePalette(
+  name: 'Emerald Forest',
+  titleSize: 24, artistSize: 16, coverRadius: 14, coverShadow: 0.28,
+  seedLight: Color(0xFF2E9B6A),
+  seedDark: Color(0xFF8EDBB6),
+  primaryLight: Color(0xFF23875B),
+  primaryDark: Color(0xFF9BE3C0),
+  secondaryLight: Color(0xFF4E7D63),
+  secondaryDark: Color(0xFFB7D9C8),
+  surfaceLight: Color(0xFFF8FCFA),
+  surfaceDark: Color(0xFF12201A),
+  backgroundLight: Color(0xFFF2FAF6),
+  backgroundDark: Color(0xFF0A1511),
+);
+
+/// 12. Sunset Amber - warm amber/gold with readable dark surfaces.
+const ThemePalette kSunsetAmberPalette = ThemePalette(
+  name: 'Sunset Amber',
+  titleSize: 24, artistSize: 16, coverRadius: 14, coverShadow: 0.28,
+  seedLight: Color(0xFFF0A03A),
+  seedDark: Color(0xFFFFCC7A),
+  primaryLight: Color(0xFFD9891C),
+  primaryDark: Color(0xFFFFD08A),
+  secondaryLight: Color(0xFFB86A3A),
+  secondaryDark: Color(0xFFFFB59A),
+  surfaceLight: Color(0xFFFFFBF5),
+  surfaceDark: Color(0xFF24190F),
+  backgroundLight: Color(0xFFFFF7EE),
+  backgroundDark: Color(0xFF171008),
+);
+
+/// 13. Monochrome - neutral grayscale with subtle contrast accents.
+const ThemePalette kMonochromePalette = ThemePalette(
+  name: 'Monochrome',
+  titleSize: 24, artistSize: 16, coverRadius: 10, coverShadow: 0.20,
+  seedLight: Color(0xFF5F6368),
+  seedDark: Color(0xFFD0D4D9),
+  primaryLight: Color(0xFF3C4043),
+  primaryDark: Color(0xFFE3E5E8),
+  secondaryLight: Color(0xFF6A6F75),
+  secondaryDark: Color(0xFFBFC5CC),
+  surfaceLight: Color(0xFFFFFFFF),
+  surfaceDark: Color(0xFF1A1C1E),
+  backgroundLight: Color(0xFFF5F5F5),
+  backgroundDark: Color(0xFF101214),
+);
+
 /// All available theme palettes.
 const List<ThemePalette> kAllPalettes = [
   kStudioPalette,
@@ -235,6 +333,12 @@ const List<ThemePalette> kAllPalettes = [
   kFluentPalette,
   kSpicyPalette,
   kClassicPalette,
+  kMidnightVioletPalette,
+  kRoseAuroraPalette,
+  kOceanBluePalette,
+  kEmeraldForestPalette,
+  kSunsetAmberPalette,
+  kMonochromePalette,
 ];
 
 const kStudioPalette = ThemePalette(

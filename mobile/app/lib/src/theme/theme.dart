@@ -23,12 +23,22 @@ SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
 }
 
 /// Build the [ThemeData] for the given [ThemePalette] and [Brightness].
-ThemeData buildTheme(ThemePalette palette, Brightness brightness) {
+ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accentSeed, bool amoled = false, bool highContrast = false}) {
   var scheme = brightness == Brightness.light
       ? palette.lightScheme()
       : palette.darkScheme();
 
-  if (DevDesignOverrides.enabled) {
+  if (accentSeed != null) {
+    scheme = ColorScheme.fromSeed(seedColor: accentSeed, brightness: brightness, contrastLevel: highContrast ? 1.0 : 0.0);
+  } else if (highContrast) {
+    scheme = ColorScheme.fromSeed(seedColor: scheme.primary, brightness: brightness, contrastLevel: 1.0);
+  }
+
+  if (amoled && brightness == Brightness.dark) {
+    scheme = scheme.copyWith(surface: Colors.black);
+  }
+
+  if (DevDesignOverrides.active) {
     final seed = Color(DevDesignOverrides.seedColor);
     scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
     if (DevDesignOverrides.amoled && brightness == Brightness.dark) {
@@ -36,20 +46,22 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness) {
     }
   }
 
-  final radius = DevDesignOverrides.enabled ? DevDesignOverrides.cornerRadius : RadiusTokens.md;
+  final radius = DevDesignOverrides.active ? DevDesignOverrides.cornerRadius : RadiusTokens.md;
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     visualDensity: VisualDensity.standard,
-    scaffoldBackgroundColor: brightness == Brightness.light
-        ? palette.backgroundLight ?? scheme.surface
-        : palette.backgroundDark ?? scheme.surface,
+    scaffoldBackgroundColor: (amoled && brightness == Brightness.dark)
+        ? Colors.black
+        : (brightness == Brightness.light
+            ? palette.backgroundLight ?? scheme.surface
+            : palette.backgroundDark ?? scheme.surface),
     brightness: brightness,
 
     // Typography - use our custom scale
     textTheme: _buildTextTheme(scheme).apply(
-      fontSizeFactor: DevDesignOverrides.enabled ? DevDesignOverrides.fontScale : 1.0,
+      fontSizeFactor: DevDesignOverrides.active ? DevDesignOverrides.fontScale : 1.0,
     ),
 
     // App bar theme
@@ -421,5 +433,11 @@ TextTheme _buildTextTheme(ColorScheme scheme) {
 
 /// Create a [ThemeData] for the current theme controller state.
 ThemeData createAppTheme(ThemeController controller) {
-  return buildTheme(controller.palette, controller.effectiveBrightness);
+  return buildTheme(
+    controller.palette,
+    controller.effectiveBrightness,
+    accentSeed: controller.accentSeed,
+    amoled: controller.amoled,
+    highContrast: controller.highContrast,
+  );
 }

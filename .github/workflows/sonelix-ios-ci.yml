@@ -1,4 +1,4 @@
-name: iOS CI (manual)
+﻿name: iOS CI (manual)
 
 # Manual-only. Nothing runs on push or pull request. macOS runners are paid, so
 # dispatch this workflow only with an approved Apple signing setup.
@@ -51,9 +51,9 @@ jobs:
           grep -q "const int kSonelixVersionCode = $BUILD;" mobile/app/lib/src/update/update_constants.dart
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Rust FFI (device + simulator)
-        working-directory: mobile/ffi
-        run: ./build-ios.sh
+        run: |
+          chmod +x build-ios.sh
+          ./build-ios.sh
 
       - name: Flutter dependencies
         working-directory: mobile/app

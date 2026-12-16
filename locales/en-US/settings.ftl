@@ -365,6 +365,8 @@ settings-app-icon-warp = Warp
 
 settings-stream-deck = Stream Deck
 settings-stream-deck-desc = Let a Stream Deck plugin on this computer control playback.
+settings-disable-media-controls = Turn off system media controls
+settings-disable-media-controls-desc = Hides ytm-rs from Windows 11's Quick Settings media card and the taskbar's media buttons. Playback in the app is unchanged.
 settings-lastfm-connected = Scrobbling what you play to { $name }'s profile.
 settings-lastfm-allow = Allow ytm-rs on the Last.fm page that opened in your browser.
 # After "Last.fm: ", when signing in wasn't allowed on that page in time.

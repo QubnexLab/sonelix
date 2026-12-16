@@ -305,7 +305,13 @@ fn main() -> eframe::Result {
             // Settings… (⌘,), Close (⌘W), Quit and the Dock icon (see `macos`).
             #[cfg(target_os = "macos")]
             macos::install(wake);
-            let media = media::Media::new(hwnd(cc), media_tx, media::Direct::new(audio.clone()), wake);
+            let disable_media_controls = cc.storage.and_then(|s| s.get_string("disable_media_controls")).is_some_and(|v| v == "1");
+            let media = if disable_media_controls {
+                log::info!("media controls: disabled by setting");
+                None
+            } else {
+                media::Media::new(hwnd(cc), media_tx, media::Direct::new(audio.clone()), wake)
+            };
 
             if let Some(rs) = &cc.wgpu_render_state {
                 let info = rs.adapter.get_info();

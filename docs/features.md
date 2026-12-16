@@ -60,8 +60,8 @@ See [updating.md](updating.md) for the channel and verification details.
 | Provider downloads, music videos, podcasts | Not implemented |
 | Casting, Android Auto, home-screen widgets, Listen Together | Not implemented |
 | True ReplayGain, gapless playback, crossfade, silence skipping | Not implemented |
-| iOS distribution | Source and CI are prepared; no signed build is published |
-| Physical-device and ARM64 update qualification | Pending; the first public build is a pre-release |
+| iOS distribution | Source and CI are prepared; no signed build is published (1.2.0+13 Android pre-release) |
+| Physical-device and ARM64 update qualification | Pending; 1.2.0+13 is a pre-release awaiting physical-device qualification |
 
 Sonelix does not label unimplemented DSP or platform features as working. If a control is present, it is wired to a real platform capability; the limitations above are the honest boundary of this release.
 

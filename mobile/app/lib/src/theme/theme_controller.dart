@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'palettes.dart';
+import 'dev_design_overrides.dart';
 
 /// Keys for shared preferences storage.
 const String _kThemeNameKey = 'theme_name';
@@ -40,12 +41,14 @@ class ThemeController extends ChangeNotifier {
   bool _amoled = false;
   bool _highContrast = false;
   Color? _accentSeed;
+  String _playerLayout = 'signature';
   bool get animatedArtwork => _animatedArtwork;
   bool get translucent => _translucent;
   bool get reduceMotion => _reduceMotion;
   bool get amoled => _amoled;
   bool get highContrast => _highContrast;
   Color? get accentSeed => _accentSeed;
+  String get playerLayout => _playerLayout;
 
   /// Current theme palette.
   ThemePalette get palette => _palette;
@@ -74,9 +77,27 @@ class ThemeController extends ChangeNotifier {
   /// Current dark [ColorScheme].
   ColorScheme get darkScheme => _palette.darkScheme();
 
-  /// Current effective [ColorScheme].
-  ColorScheme get effectiveScheme =>
-      effectiveBrightness == Brightness.light ? lightScheme : darkScheme;
+  /// Current effective [ColorScheme], matching actual app theme resolution.
+  ColorScheme get effectiveScheme {
+    final brightness = effectiveBrightness;
+    var scheme = brightness == Brightness.light ? lightScheme : darkScheme;
+    if (_accentSeed != null) {
+      scheme = ColorScheme.fromSeed(seedColor: _accentSeed!, brightness: brightness, contrastLevel: _highContrast ? 1.0 : 0.0);
+    } else if (_highContrast) {
+      scheme = ColorScheme.fromSeed(seedColor: scheme.primary, brightness: brightness, contrastLevel: 1.0);
+    }
+    if (_amoled && brightness == Brightness.dark) {
+      scheme = scheme.copyWith(surface: Colors.black);
+    }
+    if (DevDesignOverrides.active) {
+      final seed = Color(DevDesignOverrides.seedColor);
+      scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+      if (DevDesignOverrides.amoled && brightness == Brightness.dark) {
+        scheme = scheme.copyWith(surface: Colors.black);
+      }
+    }
+    return scheme;
+  }
 
   /// Initialize the controller from stored preferences.
   Future<void> initialize() async {
@@ -90,6 +111,7 @@ class ThemeController extends ChangeNotifier {
     _highContrast = prefs.getBool('appearance_high_contrast') ?? false;
     final accent = prefs.getInt('appearance_accent_seed');
     _accentSeed = accent == null ? null : Color(accent);
+    _playerLayout = prefs.getString('appearance_player_layout') ?? 'signature';
     final themeName = prefs.getString(_kThemeNameKey);
     final brightnessIndex = prefs.getInt(_kBrightnessKey);
 
@@ -150,6 +172,13 @@ class ThemeController extends ChangeNotifier {
     } else {
       await prefs.setInt('appearance_accent_seed', color.toARGB32());
     }
+  }
+
+  Future<void> setPlayerLayout(String layout) async {
+    const allowed = {'signature', 'immersive', 'minimal', 'material', 'compact'};
+    _playerLayout = allowed.contains(layout) ? layout : 'signature';
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setString('appearance_player_layout', _playerLayout);
   }
 
   Future<void> setTheme(String name) async {

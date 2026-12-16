@@ -231,6 +231,45 @@ void showSettingsSheet(BuildContext context) {
                       ),
                   ],
                 ),
+                const SizedBox(height: SpacingTokens.lg),
+                Text('Now Playing layout', style: TypographyTokens.labelLarge),
+                const SizedBox(height: SpacingTokens.sm),
+                Wrap(
+                  spacing: SpacingTokens.sm,
+                  runSpacing: SpacingTokens.sm,
+                  children: [
+                    for (final entry in const {
+                      'signature': 'Signature',
+                      'immersive': 'Immersive',
+                      'minimal': 'Minimal',
+                      'material': 'Material',
+                      'compact': 'Compact',
+                    }.entries)
+                      ChoiceChip(
+                        label: Text(entry.value),
+                        selected: controller.playerLayout == entry.key,
+                        onSelected: (_) => controller.setPlayerLayout(entry.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: SpacingTokens.sm),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      await controller.setTheme('ytm-rs Studio');
+                      await controller.setBrightnessMode(BrightnessMode.system);
+                      await controller.setAmoled(false);
+                      await controller.setHighContrast(false);
+                      await controller.setAccentSeed(null);
+                      await controller.setPlayerLayout('signature');
+                      await controller.setTranslucent(true);
+                      await controller.setReduceMotion(false);
+                    },
+                    icon: const Icon(Icons.restart_alt),
+                    label: const Text('Reset appearance to defaults'),
+                  ),
+                ),
                 ]),
                 _SettingsGroup(title: tr(context, 'settings-general'), children: [
                   const UpdateSettingsSection(),

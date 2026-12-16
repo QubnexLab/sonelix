@@ -22,8 +22,8 @@ SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
   );
 }
 
-/// Build the [ThemeData] for the given [ThemePalette] and [Brightness].
-ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accentSeed, bool amoled = false, bool highContrast = false}) {
+/// Resolve the actual [ColorScheme] used by the app (includes accent/amoled/contrast/debug overrides).
+ColorScheme resolveAppColorScheme(ThemePalette palette, Brightness brightness, {Color? accentSeed, bool amoled = false, bool highContrast = false}) {
   var scheme = brightness == Brightness.light
       ? palette.lightScheme()
       : palette.darkScheme();
@@ -45,7 +45,12 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accent
       scheme = scheme.copyWith(surface: Colors.black);
     }
   }
+  return scheme;
+}
 
+/// Build the [ThemeData] for the given [ThemePalette] and [Brightness].
+ThemeData buildTheme(ThemePalette palette, Brightness brightness, {Color? accentSeed, bool amoled = false, bool highContrast = false}) {
+  final scheme = resolveAppColorScheme(palette, brightness, accentSeed: accentSeed, amoled: amoled, highContrast: highContrast);
   final radius = DevDesignOverrides.active ? DevDesignOverrides.cornerRadius : RadiusTokens.md;
 
   return ThemeData(

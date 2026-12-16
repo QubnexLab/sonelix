@@ -145,6 +145,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
             onPressed: _showQueueSheet,
             tooltip: tr(context, 'ui-queue'),
           ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.dashboard_customize_outlined),
+            tooltip: 'Player layout',
+            onSelected: (v) => ThemeController.instance.setPlayerLayout(v),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'signature', child: Text('Signature')),
+              PopupMenuItem(value: 'immersive', child: Text('Immersive Artwork')),
+              PopupMenuItem(value: 'minimal', child: Text('Minimal')),
+              PopupMenuItem(value: 'material', child: Text('Material Expressive')),
+              PopupMenuItem(value: 'compact', child: Text('Compact Classic')),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.more_vert, size: 28),
             onPressed: _showMoreOptions,
@@ -172,6 +184,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
           return AnimatedBuilder(
             animation: _animationController,
             builder: (context, child) {
+              final layout = ThemeController.instance.playerLayout;
+              final isMinimal = layout == 'minimal';
+              final isCompact = layout == 'compact';
+              final isImmersive = layout == 'immersive';
+              final isMaterial = layout == 'material';
               final content = SafeArea(
                    child: LayoutBuilder(builder: (context, bounds) {
                      if (_lyricsExpanded) {
@@ -185,8 +202,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                        ]);
                      }
                      final wide = bounds.maxWidth >= 600 && bounds.maxWidth > bounds.maxHeight;
-                     final artworkHeight = (bounds.maxHeight * (wide ? 0.54 : 0.44))
+                     final artworkFactor = isImmersive ? (wide ? 0.62 : 0.52) : isMinimal ? (wide ? 0.58 : 0.48) : (wide ? 0.54 : 0.44);
+                     final artworkHeight = (bounds.maxHeight * artworkFactor)
                          .clamp(112.0, ThemeController.instance.palette.coverMaxSize).toDouble();
+                     final verticalGap = isCompact ? SpacingTokens.sm : SpacingTokens.lg;
                      final transport = SingleChildScrollView(child: Column(
                     children: [
                       // Artwork
@@ -204,27 +223,40 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                         opacity: _controlsFadeAnimation,
                         child: _buildTrackInfo(mediaItem),
                       ),
-                      const SizedBox(height: SpacingTokens.lg),
+                      SizedBox(height: verticalGap),
                       // Progress bar
                       FadeTransition(
                         opacity: _controlsFadeAnimation,
                         child: _buildProgressBar(position, buffered, duration),
                       ),
-                      const SizedBox(height: SpacingTokens.md),
+                      SizedBox(height: isCompact ? SpacingTokens.sm : SpacingTokens.md),
                       // Main controls
                       FadeTransition(
                         opacity: _controlsFadeAnimation,
                         child: _buildMainControls(playing),
                       ),
-                      const SizedBox(height: SpacingTokens.md),
+                      SizedBox(height: isCompact ? SpacingTokens.xs : SpacingTokens.md),
                       // Secondary controls
+                      if (!isMinimal)
                       FadeTransition(
                         opacity: _controlsFadeAnimation,
                         child: _buildSecondaryControls(shuffle, loopMode),
                       ),
-                      const SizedBox(height: SpacingTokens.lg),
+                      if (!isMinimal) SizedBox(height: verticalGap),
+                      if (isMaterial)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.lg),
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            child: Padding(
+                              padding: const EdgeInsets.all(SpacingTokens.sm),
+                              child: Text('Material layout keeps controls and queue accessible with tonal surfaces.', style: theme.textTheme.bodySmall),
+                            ),
+                          ),
+                        ),
+                      if (isMaterial) const SizedBox(height: SpacingTokens.sm),
                       // Bottom tabs
-                       if (!wide) FadeTransition(
+                       if (!wide && !isMinimal && !isImmersive) FadeTransition(
                          opacity: _controlsFadeAnimation,
                          child: _buildBottomTabs(),
                        ),
@@ -233,11 +265,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                      if (!wide) return transport;
                      return Row(children: [
                        Expanded(child: transport),
-                       Expanded(child: _buildBottomTabs(height: bounds.maxHeight)),
+                       if (!isMinimal) Expanded(child: _buildBottomTabs(height: bounds.maxHeight)),
                      ]);
                    }),
               );
-              if (ThemeController.instance.palette == kStudioPalette) {
+              final gradientTop = isImmersive ? bgColor.withValues(alpha: 0.28) : bgColor;
+              if (ThemeController.instance.palette == kStudioPalette && !isMinimal) {
                 return AdaptiveArtworkBackground(
                   accent: _dominantColor?.color ?? theme.colorScheme.primary,
                   moving: playing && ThemeController.instance.animatedArtwork,
@@ -247,7 +280,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
               return DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
                 begin: ThemeController.instance.palette.gradientAcross ? Alignment.centerLeft : Alignment.topCenter,
                 end: ThemeController.instance.palette.gradientAcross ? Alignment.centerRight : Alignment.bottomCenter,
-                colors: [bgColor, theme.colorScheme.surface],
+                colors: [gradientTop, theme.colorScheme.surface],
               )), child: content);
             },
           );

@@ -1,0 +1,337 @@
+/* Sonelix Website - GitHub Pages Project Site */
+@font-face {
+  font-family: 'Sonelix';
+  src: local('Sonelix'), local('Sonelix-Regular');
+}
+
+/* CSS Reset */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.6;
+  color: #333;
+  background-color: #fff;
+}
+
+/* Navbar */
+.navbar {
+  padding: 1rem 2rem;
+  background-color: #1a1a1a;
+  color: #fff;
+  position: fixed;
+  width: 100%;
+  top: 0;
+  z-index: 100;
+}
+
+.navbar .logo {
+  display: flex;
+  align-items: corner;
+  gap: 0.5rem;
+}
+
+.navbar .logo img {
+  height: 48px;
+  width: auto;
+}
+
+.navbar .logo span {
+  font-size: 1.2rem;
+  font-weight: bold;
+}
+
+.navbar .nav-links {
+  list-style: none;
+  display: flex;
+  margin-left: auto;
+  gap: 1.5rem;
+}
+
+.navbar .nav-links li a {
+  color: #fff;
+  text-decoration: none;
+  font-size: 0.875rem;
+  transition: color 0.2s;
+}
+
+.navbar .nav-links li a:hover {
+  color: #ddd;
+}
+
+/* Hero Section */
+.hero {
+  padding: 8rem 2rem 4rem;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #fff;
+  background-color: #121212;
+}
+
+.hero-badge {
+  background-color: #e53935;
+  color: white;
+  padding: 0.25rem 0.75rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  margin-bottom: 1rem;
+  display: inline-block;
+}
+
+.hero h1 {
+  font-size: 2.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.hero .tagline {
+  font-size: 1.125rem;
+  color: #bbb;
+  margin-bottom: 2rem;
+}
+
+.hero .btn-primary,
+.hero .btn-secondary {
+  display: inline-block;
+  padding: 0.75rem 1.5rem;
+  border-radius: 4px;
+  text-decoration: none;
+  font-weight: 500;
+  margin: 0.5rem;
+  transition: background-color 0.2s;
+}
+
+.hero .btn-primary {
+  background-color: #e53935;
+  color: white;
+}
+
+.hero .btn-primary:hover {
+  background-color: #d32f2f;
+}
+
+.hero .btn-secondary {
+  background-color: transparent;
+  border: 2px solid #fff;
+  color: #fff;
+}
+
+.hero .btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Features Section */
+.section {
+  padding: 4rem 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.section h2 {
+  text-align: center;
+  margin-bottom: 2rem;
+  font-size: 1.75rem;
+  color: #1a1a1a;
+}
+
+.features-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
+
+.feature-card {
+  background-color: #252525;
+  border-radius: 8px;
+  padding: 1.5rem;
+  text-align: center;
+  color: #fff;
+}
+
+.feature-card .feature-icon {
+  font-size: 2rem;
+  margin-bottom: 0.75rem;
+  display: block;
+}
+
+.feature-card h3 {
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
+}
+
+.feature-card p {
+  font-size: 0.875rem;
+  color: #bbb;
+  margin-bottom: 0.5rem;
+}
+
+.feature-card .beta-tag {
+  display: block;
+  font-size: 0.65rem;
+  background-color: #c62828;
+  color: white;
+  padding: 0.1rem 0.3rem;
+  border-radius: 3px;
+  margin-top: 0.2rem;
+  font-weight: normal;
+}
+
+/* Screenshots Section */
+.screenshots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.screenshot-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background-color: #333;
+}
+
+.screenshot-card img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  display: block;
+}
+
+/* Download Section */
+.download-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.download-card {
+  background-color: #252525;
+  border-radius: 8px;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.download-card h3 {
+  margin-bottom: 0.75rem;
+  font-size: 1rem;
+  color: #fff;
+}
+
+.download-card p {
+  color: #bbb;
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+}
+
+.download-card a.btn-primary {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  background-color: #e53935;
+  color: white;
+  text-decoration: none;
+  border-radius: 4px;
+  font-size: 0.875rem;
+}
+
+.download-card a.btn-primary:hover {
+  background-color: #d32f2f;
+}
+
+/* Fix for download iOS card - no link buttons */
+.download-card.ios p {
+  margin-bottom: 1rem;
+}
+
+.ios .btn-primary {
+  display: none;
+}
+
+/* Footer */
+.footer {
+  background-color: #1a1a1a;
+  color: #fff;
+  padding: 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.footer .footer-content {
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.footer .footer-logo {
+  margin-bottom: 1rem;
+}
+
+.footer .footer-logo img {
+  height: 32px;
+  width: auto;
+  margin-bottom: 0.5rem;
+}
+
+.footer .footer-links {
+  display: flex;
+  justify-content: center;
+  gap: 1.5rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.footer .footer-links a {
+  color: #fff;
+  text-decoration: none;
+  font-size: 0.875rem;
+  transition: color 0.2s;
+}
+
+.footer .footer-links a:hover {
+  color: #bbb;
+}
+
+.footer .footer-legal {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #333;
+  font-size: 0.75rem;
+  color: #666;
+}
+
+/* Beta tag styling in feature cards */
+.feature-card h3 span.beta-tag {
+  float: right;
+  margin-left: 0.5rem;
+}
+
+/* Mobile responsiveness */
+@media (max-width: 600px) {
+  .navbar .nav-links {
+    display: none;
+  }
+
+  .features-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .screenshots-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .download-container {
+    grid-template-columns: 1fr;
+  }
+}

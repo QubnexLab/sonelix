@@ -160,7 +160,6 @@ Future<void> authenticateGoogle({
         'profile',
         'email',
         'https://www.googleapis.com/auth/youtube.readonly',
-        'https://www.googleapis.com/auth/youtube.force-ssl',
       ],
       // Optional: specify hosted domain, etc.
     );
@@ -178,7 +177,6 @@ Future<void> authenticateGoogle({
 
         // The YouTube Data API can now be accessed with the auth token
         final authToken = await account.authentication.accessToken;
-        debugPrint('Google auth token: $authToken');
 
         // Store the token for API calls
         await storage.write(key: 'google_access_token', value: authToken);

@@ -3,24 +3,33 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/theme_barrel.dart';
-import '../theme/glass.dart';
 import '../audio/audio_handler.dart';
+import '../theme/glass.dart';
+import '../theme/theme_barrel.dart';
+import '../widgets/widgets_barrel.dart';
 import 'now_playing_screen.dart';
 
 Route<void> _nowPlayingRoute(BuildContext context) {
   final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
   return PageRouteBuilder<void>(
     transitionDuration: reduce ? Duration.zero : const Duration(milliseconds: 320),
-    reverseTransitionDuration: reduce ? Duration.zero : const Duration(milliseconds: 240),
+    reverseTransitionDuration:
+        reduce ? Duration.zero : const Duration(milliseconds: 240),
     pageBuilder: (_, _, _) => const NowPlayingScreen(),
     transitionsBuilder: (_, animation, _, child) {
       if (reduce) return child;
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
       return FadeTransition(
         opacity: curved,
         child: SlideTransition(
-          position: Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved),
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.04),
+            end: Offset.zero,
+          ).animate(curved),
           child: child,
         ),
       );
@@ -51,6 +60,7 @@ class MiniPlayer extends StatelessWidget {
           return const SizedBox.shrink();
         }
 
+        final scheme = Theme.of(context).colorScheme;
         return GestureDetector(
           onTap: () {
             if (state.mediaItem != null) {
@@ -58,89 +68,104 @@ class MiniPlayer extends StatelessWidget {
             }
           },
           onVerticalDragEnd: (details) {
-            if ((details.primaryVelocity ?? 0) < -300 && state.mediaItem != null) {
+            if ((details.primaryVelocity ?? 0) < -300 &&
+                state.mediaItem != null) {
               Navigator.of(context).push(_nowPlayingRoute(context));
             }
           },
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-            child: GlassSurface(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SpacingTokens.md,
-                  vertical: SpacingTokens.xs,
-                ),
-                child: Row(
-                  children: [
-                    Hero(tag: 'artwork-${mediaItem?.id}', child: _buildArtwork(context, mediaItem)),
-                    const SizedBox(width: SpacingTokens.md),
-                    Expanded(
-                      child: _buildTrackInfo(context, mediaItem),
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.md,
+              SpacingTokens.xs,
+              SpacingTokens.md,
+              SpacingTokens.xs,
+            ),
+            child: GlassSurface(
+              radius: 22,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      SpacingTokens.md,
+                      SpacingTokens.sm,
+                      SpacingTokens.xs,
+                      SpacingTokens.sm,
                     ),
-                    _buildControls(context, playing),
-                  ],
-                ),
+                    child: Row(
+                      children: [
+                        Hero(
+                          tag: 'artwork-${mediaItem?.id}',
+                          child: SizedBox.square(
+                            dimension: 52,
+                            child: SoneliArtwork(
+                              url: mediaItem?.artUri?.toString(),
+                              radius: ArtworkTokens.tile,
+                              cacheWidth: 160,
+                              semanticLabel: mediaItem?.title,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: SpacingTokens.md),
+                        Expanded(child: _buildTrackInfo(context, mediaItem)),
+                        _buildControls(context, playing),
+                      ],
+                    ),
+                  ),
+                  if (state.duration.inMilliseconds > 0)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        SpacingTokens.md,
+                        0,
+                        SpacingTokens.md,
+                        SpacingTokens.sm,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(RadiusTokens.full),
+                        child: LinearProgressIndicator(
+                          minHeight: 3,
+                          backgroundColor: scheme.surfaceContainerHighest,
+                          value: (state.position.inMilliseconds /
+                                  state.duration.inMilliseconds)
+                              .clamp(0.0, 1.0),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              if (state.duration.inMilliseconds > 0)
-                LinearProgressIndicator(minHeight: 2,
-                  value: (state.position.inMilliseconds / state.duration.inMilliseconds).clamp(0.0, 1.0)),
-            ])),
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildArtwork(BuildContext context, MediaItem? mediaItem) {
-    return SizedBox(
-      width: 56,
-      height: 56,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(RadiusTokens.sm),
-        child: mediaItem?.artUri != null
-            ? Image.network(
-                mediaItem!.artUri.toString(),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _placeholderArtwork(context),
-              )
-            : _placeholderArtwork(context),
-      ),
-    );
-  }
-
-  Widget _placeholderArtwork(BuildContext context) {
-    return Container(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: Icon(
-        Icons.music_note,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-        size: 24,
-      ),
-    );
-  }
-
   Widget _buildTrackInfo(BuildContext context, MediaItem? mediaItem) {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           mediaItem?.title ?? 'Unknown',
           style: TypographyTokens.bodyMedium.copyWith(
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 2),
-        if (mediaItem?.artist?.isNotEmpty == true) Text(
-          mediaItem!.artist!,
-          style: TypographyTokens.labelSmall.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+        if (mediaItem?.artist?.isNotEmpty == true)
+          Text(
+            mediaItem!.artist!,
+            style: TypographyTokens.labelSmall.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
       ],
     );
   }
@@ -149,9 +174,16 @@ class MiniPlayer extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
+        AnimatedSwitcher(
+          duration: DurationTokens.fast,
+          transitionBuilder: (child, animation) => ScaleTransition(
+            scale: animation,
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: IconButton(
+            key: ValueKey(playing),
             icon: Icon(
-              playing ? Icons.pause : Icons.play_arrow,
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
               size: 32,
             ),
             onPressed: () {
@@ -162,9 +194,10 @@ class MiniPlayer extends StatelessWidget {
               }
             },
             tooltip: playing ? 'Pause' : 'Play',
+          ),
         ),
         IconButton(
-          icon: const Icon(Icons.skip_next, size: 28),
+          icon: const Icon(Icons.skip_next_rounded, size: 28),
           onPressed: () => playerController.skipToNext(),
           tooltip: 'Next',
         ),

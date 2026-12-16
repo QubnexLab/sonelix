@@ -1,4 +1,4 @@
-/// Simple audio playback controller using just_audio directly.
+﻿/// Simple audio playback controller using just_audio directly.
 ///
 /// This is a simpler alternative to audio_service that works reliably.
 /// AudioService can be added later for background playback/notifications.
@@ -230,7 +230,54 @@ class PlayerAudioHandler extends audio_service.BaseAudioHandler {
 // Player controller.
 // ---------------------------------------------------------------------------
 
-class PlayerController extends ChangeNotifier {
+/// Playback surface consumed by the fullscreen Now Playing screen.
+///
+/// [PlayerController] implements this over `just_audio`; widget tests inject
+/// deterministic fakes so every player layout can be exercised without a
+/// platform audio plugin.
+abstract class NowPlayingController {
+  Stream<PlayerState> get stream;
+  PlayerState get currentState;
+  MediaItem? get currentMediaItem;
+  Duration get position;
+  Duration get duration;
+  int get currentIndex;
+  double get speed;
+  ValueNotifier<Duration?> get sleepAfter;
+  LoopSegment get segment;
+  bool get normalizationSupported;
+  bool get equalizerSupported;
+  bool get normalizationEnabled;
+  bool get equalizerEnabled;
+  Future<dynamic> get equalizerParameters;
+
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration pos);
+  Future<void> skipToNext();
+  Future<void> skipToPrevious();
+  void setShuffle(bool enabled);
+  void setLoopMode(ja.LoopMode mode);
+  void addToQueue(MediaItem item);
+  Future<void> removeAt(int index);
+  void restoreQueueItem(int index, MediaItem item);
+  void move(int from, int to);
+  Future<void> clearQueue();
+  Future<void> skipToQueueItem(int index);
+  Future<void> setSpeed(double value);
+  void setSleepTimer(Duration? delay);
+  Future<void> setNormalizationEnabled(bool enabled);
+  Future<void> setEqualizerEnabled(bool enabled);
+  Future<void> applyEqualizerPreset(String name);
+  Future<void> setEqualizerBandGain(int index, double gainDb);
+  Future<void> playTrack(
+    Track track, {
+    List<Track>? queueTracks,
+    int startIndex = 0,
+  });
+}
+
+class PlayerController extends ChangeNotifier implements NowPlayingController {
   PlayerController() : _player = _buildPlayer();
 
   static ja.AudioPlayer _buildPlayer() {
@@ -252,6 +299,7 @@ class PlayerController extends ChangeNotifier {
 
   final ja.AudioPlayer _player;
   final QueueState _queueState = QueueState();
+  @override
   final segment = LoopSegment();
   bool _seekingToLoopStart = false;
 
@@ -274,11 +322,17 @@ class PlayerController extends ChangeNotifier {
   static const _eqPresetKey = 'audio_eq_preset_v1';
   static const _eqBandPrefix = 'audio_eq_band_';
 
+  @override
   bool get normalizationSupported => Platform.isAndroid;
+  @override
   bool get equalizerSupported => Platform.isAndroid;
+  @override
   bool get normalizationEnabled => _androidLoudnessEnhancer.enabled;
+  @override
   bool get equalizerEnabled => _androidEqualizer.enabled;
   ja.AndroidEqualizer get androidEqualizer => _androidEqualizer;
+  @override
+  Future<dynamic> get equalizerParameters => _androidEqualizer.parameters;
 
   void _saveQueue() {
     final preferences = _preferences;
@@ -295,14 +349,17 @@ class PlayerController extends ChangeNotifier {
   }
   bool _playWhenReady = false;
   Timer? _sleepTimer;
+  @override
   final ValueNotifier<Duration?> sleepAfter = ValueNotifier(null);
 
   String? _historyRecordedId;
   DateTime? _playStartedAt;
   DateTime? _playingSince;
+  @override
   double get speed => _player.speed;
   Stream<double> get speedStream => _player.speedStream;
 
+  @override
   Future<void> setSpeed(double value) async {
     if (!value.isFinite || value < 0.5 || value > 2.0) return;
     await _player.setSpeed(value);
@@ -310,6 +367,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> setNormalizationEnabled(bool enabled) async {
     if (!normalizationSupported) return;
     await _androidLoudnessEnhancer.setEnabled(enabled);
@@ -317,6 +375,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> setEqualizerEnabled(bool enabled) async {
     if (!equalizerSupported) return;
     await _androidEqualizer.setEnabled(enabled);
@@ -324,6 +383,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> setEqualizerBandGain(int index, double gainDb) async {
     if (!equalizerSupported) return;
     final params = await _androidEqualizer.parameters;
@@ -336,6 +396,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> applyEqualizerPreset(String name) async {
     if (!equalizerSupported) return;
     final params = await _androidEqualizer.parameters;
@@ -377,6 +438,7 @@ class PlayerController extends ChangeNotifier {
 
   static const eqPresetNames = ['flat', 'bass', 'vocal', 'bright'];
 
+  @override
   void setSleepTimer(Duration? delay) {
     _sleepTimer?.cancel();
     sleepAfter.value = delay;
@@ -423,21 +485,26 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Stream of player state changes.
+  @override
   Stream<PlayerState> get stream => _stateController.stream;
 
   // ---- State getters -------------------------------------------------------
 
+  @override
   MediaItem? get currentMediaItem =>
       _currentIndex >= 0 && _currentIndex < _queue.length
           ? _queue[_currentIndex]
           : null;
 
   bool get playing => _player.playing;
+  @override
   Duration get position => _resumePosition ?? _player.position;
+  @override
   Duration get duration =>
       _streamDuration ?? currentMediaItem?.duration ?? Duration.zero;
   Duration get bufferedPosition => _player.bufferedPosition;
   List<MediaItem> get queue => List.unmodifiable(_queue);
+  @override
   int get currentIndex => _currentIndex;
   bool get shuffle => _shuffle;
   ja.LoopMode get loopMode => _player.loopMode;
@@ -584,6 +651,7 @@ class PlayerController extends ChangeNotifier {
 
   // ---- Internal helpers ----------------------------------------------------
 
+  @override
   PlayerState get currentState => PlayerState(
       mediaItem: currentMediaItem,
       playing: playing,
@@ -745,6 +813,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Append [item] to the end of the queue without interrupting playback.
+  @override
   void addToQueue(MediaItem item) {
     _queueState.add(item);
     _saveQueue();
@@ -758,6 +827,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   void restoreQueueItem(int index, MediaItem item) {
     _queueState.insertAtIndex(index, item);
     if (_currentIndex < 0) {
@@ -770,6 +840,7 @@ class PlayerController extends ChangeNotifier {
 
   /// Remove the item at [index]. Removing the current track moves to the next
   /// one, or stops when nothing is left.
+  @override
   Future<void> removeAt(int index) async {
     final removal = _queueState.removeAt(index);
     if (removal == null) return;
@@ -787,6 +858,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Move an item to a new position, keeping the current track selected.
+  @override
   void move(int from, int to) {
     _queueState.move(from, to);
     _saveQueue();
@@ -794,6 +866,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Stop playback and clear the queue.
+  @override
   Future<void> clearQueue() async {
     _queueState.clear();
     _streamDuration = null;
@@ -802,6 +875,7 @@ class PlayerController extends ChangeNotifier {
 
   // ---- Playback controls ---------------------------------------------------
 
+  @override
   Future<void> play({String origin = 'ui'}) async {
     _trace('play_requested origin=$origin');
     _playWhenReady = true;
@@ -814,6 +888,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> pause({String origin = 'ui'}) async {
     _trace('pause_requested origin=$origin');
     _playWhenReady = false;
@@ -832,6 +907,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> seek(Duration pos) async {
     _trace('seek_requested target_ms=${pos.inMilliseconds}');
     if (_resumePosition != null) {
@@ -843,6 +919,7 @@ class PlayerController extends ChangeNotifier {
     _emitState();
   }
 
+  @override
   Future<void> skipToNext() async {
     if (_shuffle && _queue.length > 1) {
       _queueState.rememberCurrent();
@@ -857,6 +934,7 @@ class PlayerController extends ChangeNotifier {
     await _playCurrent();
   }
 
+  @override
   Future<void> skipToPrevious() async {
     if (_shuffle && _queue.length > 1) {
       // Previous walks back through what shuffle actually played.
@@ -871,6 +949,7 @@ class PlayerController extends ChangeNotifier {
     await _playCurrent();
   }
 
+  @override
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= _queue.length) return;
     _queueState.resetHistory();
@@ -881,6 +960,7 @@ class PlayerController extends ChangeNotifier {
   // ---- Play a track (or list) directly -------------------------------------
 
   /// Play a [Track] (optionally queuing [queueTracks] around it).
+  @override
   Future<void> playTrack(Track track, {List<Track>? queueTracks, int startIndex = 0}) async {
     final tracks = queueTracks ?? [track];
     _queueState.setAll(
@@ -901,11 +981,13 @@ class PlayerController extends ChangeNotifier {
 
   // ---- Repeat & shuffle ----------------------------------------------------
 
+  @override
   void setLoopMode(ja.LoopMode mode) {
     unawaited(_player.setLoopMode(mode));
     _emitState();
   }
 
+  @override
   void setShuffle(bool enabled) {
     _shuffle = enabled;
     if (!enabled) _queueState.resetHistory();

@@ -13,6 +13,7 @@ import '../../player/player_barrel.dart';
 import '../../localization/labels.dart';
 import '../../shell/settings_sheet.dart';
 import '../../theme/theme_barrel.dart';
+import '../../widgets/widgets_barrel.dart';
 import 'home_controller.dart';
 
 /// Home screen widget.
@@ -77,21 +78,72 @@ class _HomeScreenState extends State<HomeScreen> {
             onRefresh: _refreshAll,
             child: CustomScrollView(
               slivers: [
-                SliverToBoxAdapter(child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
-                  child: Row(children: [
-                      Image.asset('assets/brand/signal.png', width: 36, height: 36, semanticLabel: 'Sonelix'),
-                      const SizedBox(width: 8),
-                      Expanded(child: Semantics(header: true, child: Text(
-                      'Sonelix',
-                      style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                        fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.7),
-                    ))),
-                    IconButton(icon: const Icon(Icons.tune_rounded),
-                        tooltip: tr(context, 'settings-title'),
-                        onPressed: () => showSettingsSheet(context)),
-                  ]),
-                )),
+                SliverToBoxAdapter(
+                  child: Builder(builder: (context) {
+                    final scheme = Theme.of(context).colorScheme;
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        SpacingTokens.lg,
+                        SpacingTokens.md,
+                        SpacingTokens.md,
+                        SpacingTokens.sm,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(RadiusTokens.md + 2),
+                            ),
+                            child: Image.asset(
+                              'assets/brand/signal.png',
+                              semanticLabel: 'Sonelix',
+                            ),
+                          ),
+                          const SizedBox(width: SpacingTokens.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Semantics(
+                                  header: true,
+                                  child: Text(
+                                    'Sonelix',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineLarge
+                                        ?.copyWith(
+                                          fontSize: 27,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.8,
+                                        ),
+                                  ),
+                                ),
+                                Text(
+                                  tr(context, 'mobile-brand-tagline'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TypographyTokens.bodySmall.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton.filledTonal(
+                            icon: const Icon(Icons.tune_rounded),
+                            tooltip: tr(context, 'settings-title'),
+                            onPressed: () => showSettingsSheet(context),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ),
                 // Mood chips
                 if (_controller.hasData && _controller.homePage!.chips.isNotEmpty)
                   SliverToBoxAdapter(
@@ -104,48 +156,52 @@ class _HomeScreenState extends State<HomeScreen> {
                     builder: (context, snap) {
                       final items = snap.data ?? const <ListeningHistoryEntry>[];
                       if (items.isEmpty) return const SizedBox.shrink();
-                      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                          child: Text('Recently played', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                        ),
-                        SizedBox(
-                          height: 190,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: items.length,
-                            separatorBuilder: (_, _) => const SizedBox(width: 12),
-                            itemBuilder: (context, i) {
-                              final e = items[i];
-                              return InkWell(
-                                onTap: () {
-                                  if (e.source == 'local') {
-                                    // Local files need SAF permission; open via library.
-                                    return;
-                                  }
-                                  playerController.playTrack(m.Track(
-                                    id: e.id,
-                                    title: e.title,
-                                    artists: [m.Link(name: e.subtitle, id: '')],
-                                    thumbs: e.artworkUrl != null && e.artworkUrl!.isNotEmpty
-                                        ? [m.Thumb(url: e.artworkUrl!, width: 0, height: 0)]
-                                        : const [],
-                                  ));
-                                },
-                                child: SizedBox(width: 132, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  ClipRRect(borderRadius: BorderRadius.circular(12), child: e.artworkUrl != null && e.artworkUrl!.isNotEmpty
-                                    ? Image.network(e.artworkUrl!, width: 132, height: 132, fit: BoxFit.cover, errorBuilder: (context, error, stackTrace) => _fallbackArt(context))
-                                    : _fallbackArt(context)),
-                                  const SizedBox(height: 8),
-                                  Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                                  Text(e.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
-                                ])),
-                              );
-                            },
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: SpacingTokens.md),
+                            child: SoneliSectionHeader(title: 'Recently played'),
                           ),
-                        ),
-                      ]);
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.fromLTRB(
+                              SpacingTokens.lg,
+                              SpacingTokens.xs,
+                              SpacingTokens.lg,
+                              SpacingTokens.xs,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: SpacingTokens.md,
+                              children: [
+                                for (final e in items)
+                                  SoneliArtworkCard(
+                                    width: 136,
+                                    title: e.title,
+                                    subtitle: e.subtitle,
+                                    artworkUrl: e.artworkUrl,
+                                    semanticLabel: e.title,
+                                    onTap: () {
+                                      if (e.source == 'local') {
+                                        // Local files need SAF permission; open via library.
+                                        return;
+                                      }
+                                      playerController.playTrack(m.Track(
+                                        id: e.id,
+                                        title: e.title,
+                                        artists: [m.Link(name: e.subtitle, id: '')],
+                                        thumbs: e.artworkUrl != null && e.artworkUrl!.isNotEmpty
+                                            ? [m.Thumb(url: e.artworkUrl!, width: 0, height: 0)]
+                                            : const [],
+                                      ));
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
                     },
                   ),
                 ),
@@ -153,11 +209,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Shelves
                 if (_controller.loading && !_controller.hasData)
                   const SliverFillRemaining(
-                    child: Center(child: CircularProgressIndicator()),
+                    hasScrollBody: false,
+                    child: SoneliLoadingState(label: 'Loading your mix…'),
                   )
                 else if (_controller.error != null)
                   SliverFillRemaining(
-                    child: _buildErrorState(_controller),
+                    hasScrollBody: false,
+                    child: SoneliErrorState(
+                      title: 'Failed to load home',
+                      message: _controller.error,
+                      onRetry: () => _controller.load(),
+                    ),
                   )
                 else if (_controller.hasData)
                   SliverList.separated(
@@ -187,7 +249,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   )
                 else
                   const SliverFillRemaining(
-                    child: Center(child: Text('No content')),
+                    hasScrollBody: false,
+                    child: SoneliEmptyState(
+                      icon: Icons.explore_off_rounded,
+                      title: 'Nothing here yet',
+                      message: 'Pull down to refresh, or pick a mood above.',
+                    ),
                   ),
               ],
             ),
@@ -197,141 +264,91 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _fallbackArt(BuildContext context) {
-    return Container(width: 132, height: 132, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.music_note));
-  }
-
   Widget _buildChipsSection(HomeController controller) {
+    final scheme = Theme.of(context).colorScheme;
     final chips = controller.homePage!.chips;
-    return SizedBox(
-      height: 56,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-        itemCount: chips.length,
-        separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.sm),
-        itemBuilder: (context, index) {
-          final chip = chips[index];
-          return FilterChip(
-            shape: const StadiumBorder(),
-            side: MediaQuery.highContrastOf(context)
-                ? BorderSide(color: Theme.of(context).colorScheme.onSurface)
-                : BorderSide.none,
-            backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: .08),
-            label: Text(chip.title),
-            selected: chip.selected,
-            onSelected: (_) {
-              // Navigate to mood page
-              if (chip.params != null) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => MoodScreen(params: chip.params!, title: chip.title),
-                  ),
-                );
-              } else {
-                controller.load();
-              }
-            },
-            showCheckmark: false,
-          );
-        },
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(
+        SpacingTokens.lg,
+        SpacingTokens.xs,
+        SpacingTokens.lg,
+        SpacingTokens.sm,
+      ),
+      child: Row(
+        spacing: SpacingTokens.sm,
+        children: [
+          for (final chip in chips)
+            FilterChip(
+              shape: const StadiumBorder(),
+              side: BorderSide(
+                color: chip.selected
+                    ? Colors.transparent
+                    : (MediaQuery.highContrastOf(context)
+                        ? scheme.onSurface
+                        : scheme.outlineVariant),
+              ),
+              backgroundColor: scheme.surfaceContainerHigh,
+              selectedColor: scheme.primary,
+              labelStyle: TypographyTokens.labelLarge.copyWith(
+                color: chip.selected ? scheme.onPrimary : scheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+              label: Text(chip.title),
+              selected: chip.selected,
+              onSelected: (_) {
+                if (chip.params != null) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => MoodScreen(params: chip.params!, title: chip.title),
+                    ),
+                  );
+                } else {
+                  controller.load();
+                }
+              },
+              showCheckmark: false,
+            ),
+        ],
       ),
     );
   }
 
   Widget _buildShelf(Shelf shelf) {
+    final count = shelf.isSongRows ? shelf.tracks.length : shelf.cards.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Shelf header
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      shelf.title,
-                      style: TypographyTokens.titleLarge.copyWith(
-                        fontWeight: FontWeight.w600, fontSize: 23, letterSpacing: -.5),
-                    ),
-                    if (shelf.strapline != null)
-                      Text(
-                        shelf.strapline!,
-                        style: TypographyTokens.bodySmall.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if ((shelf.isSongRows ? shelf.tracks.length : shelf.cards.length) > 1)
-                IconButton(
-                  tooltip: tr(context, 'mobile-see-all'),
-                  icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (context) => Scaffold(
-                      appBar: AppBar(title: Text(shelf.title)),
-                      body: ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: shelf.isSongRows ? shelf.tracks.length : shelf.cards.length,
-                        itemBuilder: (context, i) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Align(alignment: AlignmentDirectional.centerStart,
-                            child: shelf.isSongRows
-                              ? TrackCard(track: shelf.tracks[i], queue: shelf.tracks, index: i, width: 180)
-                              : CardItemWidget(card: shelf.cards[i])),
-                        ),
-                      ),
-                    ),
-                  )),
-                ),
-            ],
-          ),
+        SoneliSectionHeader(
+          title: shelf.title,
+          subtitle: shelf.strapline,
+          actionIcon: count > 1 ? Icons.chevron_right_rounded : null,
+          actionTooltip: tr(context, 'mobile-see-all'),
+          onAction: count > 1 ? () => _openShelf(shelf) : null,
         ),
-        const SizedBox(height: SpacingTokens.sm),
-        // Shelf content
+        const SizedBox(height: SpacingTokens.xs),
         HomeShelfItems(shelf: shelf),
       ],
     );
   }
 
-  Widget _buildErrorState(HomeController controller) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(SpacingTokens.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: SpacingTokens.md),
-            Text(
-              'Failed to load home',
-              style: TypographyTokens.titleMedium,
-            ),
-            const SizedBox(height: SpacingTokens.xs),
-            Text(
-              controller.error ?? 'Unknown error',
-              style: TypographyTokens.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: SpacingTokens.lg),
-            FilledButton(
-              onPressed: () => controller.load(),
-              child: const Text('Retry'),
-            ),
-          ],
+  void _openShelf(Shelf shelf) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(shelf.title)),
+        body: ListView.separated(
+          padding: const EdgeInsets.all(SpacingTokens.lg),
+          itemCount: shelf.isSongRows ? shelf.tracks.length : shelf.cards.length,
+          separatorBuilder: (_, _) => const SizedBox(height: SpacingTokens.md),
+          itemBuilder: (context, i) => Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: shelf.isSongRows
+                ? TrackCard(track: shelf.tracks[i], queue: shelf.tracks, index: i, width: 180)
+                : CardItemWidget(card: shelf.cards[i]),
+          ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -350,7 +367,7 @@ class HomeShelfItems extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+      padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.lg),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: SpacingTokens.md,
@@ -372,59 +389,18 @@ class TrackCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
+    return SoneliArtworkCard(
       width: width,
-      child: InkWell(
-        onTap: () => _playTrack(context),
-        borderRadius: BorderRadius.circular(RadiusTokens.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(RadiusTokens.sm),
-                child: track.thumbnailUrl != null
-                    ? Image.network(
-                        track.thumbnailUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: Icon(
-                            Icons.music_note,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      )
-                    : Container(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        child: Icon(
-                          Icons.music_note,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: SpacingTokens.xs),
-            Text(
-              track.title,
-              style: TypographyTokens.bodySmall.copyWith(fontWeight: FontWeight.w500),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              track.artistLine,
-              style: TypographyTokens.labelSmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
+      title: track.title,
+      subtitle: track.artistLine,
+      artworkUrl: track.thumbnailUrl,
+      icon: Icons.music_note_rounded,
+      semanticLabel: track.title,
+      titleStyle: TypographyTokens.bodySmall.copyWith(
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
+      onTap: () => _playTrack(context),
     );
   }
 
@@ -454,63 +430,20 @@ class CardItemWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
+    return SoneliArtworkCard(
       width: 160,
-      child: InkWell(
-        onTap: () => _handleCardTap(context),
-        borderRadius: BorderRadius.circular(
-          card.round ? RadiusTokens.full : RadiusTokens.sm,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: card.round || card.target.type == TargetType.album ? 1 : 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  card.round ? RadiusTokens.full : RadiusTokens.sm,
-                ),
-                child: card.thumbnailUrl != null
-                    ? Image.network(
-                        card.thumbnailUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          color: theme.colorScheme.surfaceContainerHighest,
-                          child: Icon(
-                            _iconForTarget(card.target),
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      )
-                    : Container(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        child: Icon(
-                          _iconForTarget(card.target),
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: SpacingTokens.xs),
-            Text(
-              card.title,
-              style: TypographyTokens.bodySmall.copyWith(fontWeight: FontWeight.w500),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (card.subtitle.isNotEmpty)
-              Text(
-                card.subtitle,
-                style: TypographyTokens.labelSmall.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-          ],
-        ),
+      title: card.title,
+      subtitle: card.subtitle,
+      artworkUrl: card.thumbnailUrl,
+      aspectRatio: card.round || card.target.type == TargetType.album ? 1 : 16 / 9,
+      circle: card.round,
+      icon: _iconForTarget(card.target),
+      semanticLabel: card.title,
+      titleStyle: TypographyTokens.bodySmall.copyWith(
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
+      onTap: () => _handleCardTap(context),
     );
   }
 
@@ -586,10 +519,10 @@ class CardItemWidget extends StatelessWidget {
 
   IconData _iconForTarget(CardTarget target) {
     return switch (target.type) {
-      TargetType.song => Icons.music_note,
-      TargetType.album => Icons.album,
-      TargetType.playlist => Icons.queue_music,
-      TargetType.artist => Icons.person,
+      TargetType.song => Icons.music_note_rounded,
+      TargetType.album => Icons.album_rounded,
+      TargetType.playlist => Icons.queue_music_rounded,
+      TargetType.artist => Icons.person_rounded,
     };
   }
 }
@@ -668,22 +601,21 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SoneliLoadingState(label: 'Loading this mix…');
     }
     if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Failed to load: $_error'),
-            const SizedBox(height: SpacingTokens.md),
-            FilledButton(onPressed: _load, child: const Text('Retry')),
-          ],
-        ),
+      return SoneliErrorState(
+        title: 'Failed to load',
+        message: _error,
+        onRetry: _load,
       );
     }
     if (_page == null) {
-      return const Center(child: Text('No content'));
+      return const SoneliEmptyState(
+        icon: Icons.music_off_rounded,
+        title: 'No content',
+        message: 'This mix does not have any tracks yet.',
+      );
     }
 
     return CustomScrollView(
@@ -696,11 +628,8 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-                  child: Text(shelf.title, style: TypographyTokens.titleLarge),
-                ),
-                const SizedBox(height: SpacingTokens.sm),
+                SoneliSectionHeader(title: shelf.title),
+                const SizedBox(height: SpacingTokens.xs),
                 HomeShelfItems(shelf: shelf),
               ],
             );

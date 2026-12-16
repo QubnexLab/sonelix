@@ -7,6 +7,7 @@ import '../../audio/audio_handler.dart';
 import '../../data/data_barrel.dart';
 import '../../player/player_barrel.dart';
 import '../../theme/theme_barrel.dart';
+import '../../widgets/widgets_barrel.dart';
 import '../home/home_screen.dart' show CardItemWidget;
 import '../library/library_screen.dart' show LibraryTrackTile;
 
@@ -108,7 +109,7 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
     if (_loading) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.title ?? 'Loading...')),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const SoneliLoadingState(label: 'Loading…'),
       );
     }
     if (_error != null) {
@@ -151,36 +152,46 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
         // Tracks
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-            child: Row(
-              children: [
-                Text('Tracks', style: TypographyTokens.titleMedium),
-              ],
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.lg,
+              SpacingTokens.md,
+              SpacingTokens.lg,
+              SpacingTokens.xs,
+            ),
+            child: SoneliSectionHeader(
+              title: _page!.tracks.isEmpty ? 'Tracks' : '${_page!.tracks.length} tracks',
+              padding: EdgeInsets.zero,
             ),
           ),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.all(SpacingTokens.md),
-          sliver: SliverList.separated(
-            itemCount: _page!.tracks.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              indent: SpacingTokens.md,
-              endIndent: SpacingTokens.md,
+        if (_page!.tracks.isEmpty)
+          const SliverToBoxAdapter(
+            child: SoneliEmptyState(
+              icon: Icons.music_off_rounded,
+              title: 'No tracks',
+              message: 'This collection does not have any playable tracks.',
             ),
-            itemBuilder: (context, index) {
-              final track = _page!.tracks[index];
-              return LibraryTrackTile(
-                track: track,
-                queueTracks: _page!.tracks,
-                startIndex: index,
-              );
-            },
-          ),
-        ),
-        if (_page!.sorts.isNotEmpty && _page!.tracks.isEmpty)
-          const SliverFillRemaining(
-            child: Center(child: Text('No tracks')),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.md,
+              SpacingTokens.xs,
+              SpacingTokens.md,
+              SpacingTokens.xxl,
+            ),
+            sliver: SliverList.separated(
+              itemCount: _page!.tracks.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 2),
+              itemBuilder: (context, index) {
+                final track = _page!.tracks[index];
+                return LibraryTrackTile(
+                  track: track,
+                  queueTracks: _page!.tracks,
+                  startIndex: index,
+                );
+              },
+            ),
           ),
       ],
     );
@@ -212,37 +223,46 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
         // Tracks
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
-            child: Row(
-              children: [
-                Text('Tracks', style: TypographyTokens.titleMedium),
-              ],
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.lg,
+              SpacingTokens.md,
+              SpacingTokens.lg,
+              SpacingTokens.xs,
+            ),
+            child: SoneliSectionHeader(
+              title: _page!.tracks.isEmpty ? 'Tracks' : '${_page!.tracks.length} tracks',
+              padding: EdgeInsets.zero,
             ),
           ),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.all(SpacingTokens.md),
-          sliver: SliverList.separated(
-            itemCount: _page!.tracks.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              indent: SpacingTokens.md,
-              endIndent: SpacingTokens.md,
+        if (_page!.tracks.isEmpty)
+          const SliverToBoxAdapter(
+            child: SoneliEmptyState(
+              icon: Icons.music_off_rounded,
+              title: 'No tracks',
+              message: 'This playlist does not have any playable tracks yet.',
             ),
-            itemBuilder: (context, index) {
-              final track = _page!.tracks[index];
-              return LibraryTrackTile(
-                track: track,
-                queueTracks: _page!.tracks,
-                startIndex: index,
-              );
-            },
-          ),
-        ),
-        // Load more for playlists
-        if (_page!.sorts.isNotEmpty && _page!.tracks.isEmpty)
-          const SliverFillRemaining(
-            child: Center(child: Text('No tracks')),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.md,
+              SpacingTokens.xs,
+              SpacingTokens.md,
+              SpacingTokens.xxl,
+            ),
+            sliver: SliverList.separated(
+              itemCount: _page!.tracks.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 2),
+              itemBuilder: (context, index) {
+                final track = _page!.tracks[index];
+                return LibraryTrackTile(
+                  track: track,
+                  queueTracks: _page!.tracks,
+                  startIndex: index,
+                );
+              },
+            ),
           ),
       ],
     );
@@ -273,28 +293,30 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
         if (_artistPage!.top.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(SpacingTokens.md),
-              child: Row(
-                children: [
-                  Text('Popular', style: TypographyTokens.titleMedium),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: _showAllTopTracks,
-                    child: const Text('View all'),
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(
+                SpacingTokens.lg,
+                SpacingTokens.md,
+                SpacingTokens.md,
+                SpacingTokens.xs,
+              ),
+              child: SoneliSectionHeader(
+                title: 'Popular',
+                actionLabel: 'View all',
+                onAction: _showAllTopTracks,
+                padding: EdgeInsets.zero,
               ),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.all(SpacingTokens.md),
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.md,
+              SpacingTokens.xs,
+              SpacingTokens.md,
+              SpacingTokens.sm,
+            ),
             sliver: SliverList.separated(
               itemCount: _artistPage!.top.length.clamp(0, 10),
-            separatorBuilder: (_, _) => Divider(
-                height: 1,
-                indent: SpacingTokens.md,
-                endIndent: SpacingTokens.md,
-              ),
+              separatorBuilder: (_, _) => const SizedBox(height: 2),
               itemBuilder: (context, index) {
                 final track = _artistPage!.top[index];
                 return LibraryTrackTile(
@@ -308,17 +330,27 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
         ],
         // Releases
         if (_artistPage!.releases.isNotEmpty) ...[
-          SliverToBoxAdapter(
+          const SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(SpacingTokens.md),
-              child: Text('Releases', style: TypographyTokens.titleMedium),
+              padding: EdgeInsets.fromLTRB(
+                SpacingTokens.lg,
+                SpacingTokens.md,
+                SpacingTokens.lg,
+                SpacingTokens.xs,
+              ),
+              child: SoneliSectionHeader(title: 'Releases', padding: EdgeInsets.zero),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.all(SpacingTokens.md),
+            padding: const EdgeInsets.fromLTRB(
+              SpacingTokens.lg,
+              SpacingTokens.sm,
+              SpacingTokens.lg,
+              SpacingTokens.md,
+            ),
             sliver: SliverList.separated(
               itemCount: _artistPage!.releases.length,
-            separatorBuilder: (_, _) => const SizedBox(height: SpacingTokens.lg),
+              separatorBuilder: (_, _) => const SizedBox(height: SpacingTokens.xl),
               itemBuilder: (context, index) {
                 final release = _artistPage!.releases[index];
                 return _ReleaseSection(release: release);
@@ -328,24 +360,25 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
         ],
         // Videos
         if (_artistPage!.videos.isNotEmpty) ...[
-          SliverToBoxAdapter(
+          const SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(SpacingTokens.md),
-              child: Row(
-                children: [
-                  Text('Videos', style: TypographyTokens.titleMedium),
-                ],
+              padding: EdgeInsets.fromLTRB(
+                SpacingTokens.lg,
+                SpacingTokens.sm,
+                SpacingTokens.lg,
+                SpacingTokens.xs,
               ),
+              child: SoneliSectionHeader(title: 'Videos', padding: EdgeInsets.zero),
             ),
           ),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 220,
+              height: 214,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+                padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.lg),
                 itemCount: _artistPage!.videos.length,
-              separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
+                separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
                 itemBuilder: (context, index) {
                   final card = _artistPage!.videos[index];
                   return CardItemWidget(card: card);
@@ -356,10 +389,18 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
         ],
         // Similar artists
         if (_artistPage!.similar.isNotEmpty) ...[
-          SliverToBoxAdapter(
+          const SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(SpacingTokens.md),
-              child: Text('Similar artists', style: TypographyTokens.titleMedium),
+              padding: EdgeInsets.fromLTRB(
+                SpacingTokens.lg,
+                SpacingTokens.lg,
+                SpacingTokens.lg,
+                SpacingTokens.xs,
+              ),
+              child: SoneliSectionHeader(
+                title: 'Similar artists',
+                padding: EdgeInsets.zero,
+              ),
             ),
           ),
           SliverToBoxAdapter(
@@ -367,9 +408,9 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
               height: 200,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+                padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.lg),
                 itemCount: _artistPage!.similar.length,
-              separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
+                separatorBuilder: (_, _) => const SizedBox(width: SpacingTokens.md),
                 itemBuilder: (context, index) {
                   final card = _artistPage!.similar[index];
                   return CardItemWidget(card: card);
@@ -378,6 +419,7 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
             ),
           ),
         ],
+        const SliverToBoxAdapter(child: SizedBox(height: SpacingTokens.xxl)),
       ],
     );
   }
@@ -403,38 +445,10 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
   }
 
   Widget _buildErrorState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(SpacingTokens.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: SpacingTokens.md),
-            Text(
-              'Failed to load',
-              style: TypographyTokens.titleMedium,
-            ),
-            const SizedBox(height: SpacingTokens.xs),
-            Text(
-              _error ?? 'Unknown error',
-              style: TypographyTokens.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: SpacingTokens.lg),
-            FilledButton(
-              onPressed: _load,
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
+    return SoneliErrorState(
+      title: 'Failed to load',
+      message: _error ?? 'Unknown error',
+      onRetry: _load,
     );
   }
 
@@ -531,31 +545,38 @@ class _CollectionScaffold extends StatelessWidget {
             pinned: true,
             stretch: true,
             flexibleSpace: FlexibleSpaceBar(
-              title: Text(title),
-              titlePadding: const EdgeInsets.only(left: SpacingTokens.md, bottom: SpacingTokens.lg),
+              title: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              titlePadding: const EdgeInsets.only(
+                left: SpacingTokens.lg,
+                right: SpacingTokens.lg,
+                bottom: SpacingTokens.lg,
+              ),
               collapseMode: CollapseMode.parallax,
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (artworkUrl != null)
-                    Image.network(
-                      artworkUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(color: theme.colorScheme.surfaceContainerHighest),
-                    )
-                  else
-                    Container(color: theme.colorScheme.surfaceContainerHighest),
-                  // Gradient overlay
+                  SoneliArtwork(
+                    url: artworkUrl,
+                    radius: 0,
+                    cacheWidth: 720,
+                    icon: Icons.album_rounded,
+                  ),
+                  // Scrim keeps the collapsed title legible on bright artwork.
                   DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Colors.transparent,
-                          theme.colorScheme.surface.withValues(alpha: 0.8),
+                          theme.colorScheme.surface.withValues(alpha: 0.18),
+                          theme.colorScheme.surface.withValues(alpha: 0.5),
+                          theme.colorScheme.surface.withValues(alpha: 0.96),
                         ],
-                        stops: const [0.5, 1.0],
+                        stops: const [0.0, 0.55, 1.0],
                       ),
                     ),
                   ),
@@ -629,13 +650,14 @@ class _AllTracksScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ListView.separated(
-        padding: const EdgeInsets.all(SpacingTokens.md),
-        itemCount: tracks.length,
-        separatorBuilder: (_, _) => Divider(
-          height: 1,
-          indent: SpacingTokens.md,
-          endIndent: SpacingTokens.md,
+        padding: const EdgeInsets.fromLTRB(
+          SpacingTokens.md,
+          SpacingTokens.sm,
+          SpacingTokens.md,
+          SpacingTokens.xxl,
         ),
+        itemCount: tracks.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 2),
         itemBuilder: (context, index) => LibraryTrackTile(
           track: tracks[index],
           queueTracks: tracks,
@@ -660,7 +682,7 @@ class _ReleaseSection extends StatelessWidget {
         Text(release.title, style: TypographyTokens.titleMedium),
         const SizedBox(height: SpacingTokens.sm),
         SizedBox(
-          height: 200,
+          height: 192,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: release.cards.length,

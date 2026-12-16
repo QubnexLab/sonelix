@@ -4,14 +4,15 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../localization/labels.dart';
-import '../../theme/glass.dart';
 
 import '../../audio/audio_barrel.dart';
 import '../../data/data_barrel.dart';
+import '../../localization/labels.dart';
 import '../../player/player_barrel.dart';
 import '../../player/track_actions.dart';
+import '../../theme/glass.dart';
 import '../../theme/theme_barrel.dart';
+import '../../widgets/widgets_barrel.dart';
 import '../collection/collection_barrel.dart';
 import 'search_controller.dart';
 
@@ -48,15 +49,24 @@ class _SearchScreenState extends State<SearchScreen> {
     if (query.isEmpty) return;
     _focusNode.unfocus();
     if (_searchFieldController.text != query) {
-      _searchFieldController.value = TextEditingValue(text: query,
-          selection: TextSelection.collapsed(offset: query.length));
+      _searchFieldController.value = TextEditingValue(
+        text: query,
+        selection: TextSelection.collapsed(offset: query.length),
+      );
     }
     _controller.search();
     final store = await _historyStore;
     if (!mounted) return;
-    setState(() => _recent = [query,
-      ..._recent.where((old) => old.toLowerCase() != query.toLowerCase())].take(12).toList());
+    setState(() => _recent = [
+          query,
+          ..._recent.where((old) => old.toLowerCase() != query.toLowerCase()),
+        ].take(12).toList());
     await store.setStringList(_historyKey, _recent);
+  }
+
+  Future<void> _clearRecent() async {
+    setState(() => _recent = []);
+    await (await _historyStore).remove(_historyKey);
   }
 
   @override
@@ -72,71 +82,76 @@ class _SearchScreenState extends State<SearchScreen> {
     return ChangeNotifierProvider.value(
       value: _controller,
       child: Scaffold(
-        body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Semantics(header: true, child: Text(tr(context, 'settings-search'),
-              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2)))),
-          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: GlassSurface(radius: 16, child: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _searchFieldController,
-              builder: (context, value, _) => _buildSearchField()))),
-          Expanded(child: Consumer<YtmSearchController>(
-          builder: (context, controller, _) {
-            if (controller.query.isEmpty) {
-              return _recent.isEmpty ? _buildEmptyState() : ListView(
-                padding: const EdgeInsets.all(16), children: [
-                  ListTile(contentPadding: EdgeInsets.zero,
-                    title: Text(tr(context, 'mobile-recent-searches'),
-                      style: Theme.of(context).textTheme.titleLarge),
-                    trailing: IconButton(tooltip: tr(context, 'mobile-clear-recent'),
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        setState(() => _recent = []);
-                        await (await _historyStore).remove(_historyKey);
-                      })),
-                  for (final query in _recent) ListTile(
-                    leading: const Icon(Icons.history), title: Text(query),
-                    onTap: () => _submit(query)),
-                ]);
-            }
-            if (controller.loading && !controller.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (controller.error != null) {
-              return _buildErrorState(controller);
-            }
-            if (!controller.hasData) {
-              return _buildEmptyState();
-            }
-
-            return CustomScrollView(
-              slivers: [
-                // Filter tabs
-                SliverPersistentHeader(
-                  pinned: true,
-                  delegate: _FilterTabDelegate(controller: controller),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SpacingTokens.lg,
+                SpacingTokens.md,
+                SpacingTokens.lg,
+                SpacingTokens.md,
+              ),
+              child: SoneliScreenTitle(tr(context, 'settings-search')),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SpacingTokens.lg,
+                0,
+                SpacingTokens.lg,
+                SpacingTokens.sm,
+              ),
+              child: GlassSurface(
+                radius: 20,
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _searchFieldController,
+                  builder: (context, value, _) => _buildSearchField(),
                 ),
-                // Suggestions (when query is short and no results yet)
-                if (controller.suggestions != null &&
-                    (controller.suggestions!.terms.isNotEmpty ||
-                        controller.suggestions!.hits.isNotEmpty) &&
-                    controller.allTracks.isEmpty &&
-                    controller.allCards.isEmpty)
-                  SliverToBoxAdapter(
-                    child: _buildSuggestions(controller.suggestions!),
-                  ),
-                // Results
-                if (controller.filter == SearchFilter.songs ||
-                    controller.filter == SearchFilter.videos ||
-                    controller.filter == SearchFilter.episodes)
-                  _buildTracksList(controller)
-                else
-                  _buildCardsGrid(controller),
-              ],
-            );
-          },
-        ))]),
+              ),
+            ),
+            Expanded(
+              child: Consumer<YtmSearchController>(
+                builder: (context, controller, _) {
+                  if (controller.query.isEmpty) {
+                    return _recent.isEmpty ? _buildEmptyState() : _buildRecentSearches();
+                  }
+                  if (controller.loading && !controller.hasData) {
+                    return const SoneliLoadingState(label: 'Searching…');
+                  }
+                  if (controller.error != null) {
+                    return _buildErrorState(controller);
+                  }
+                  if (!controller.hasData) {
+                    return _buildEmptyState();
+                  }
+
+                  return CustomScrollView(
+                    slivers: [
+                      SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _FilterTabDelegate(controller: controller),
+                      ),
+                      if (controller.suggestions != null &&
+                          (controller.suggestions!.terms.isNotEmpty ||
+                              controller.suggestions!.hits.isNotEmpty) &&
+                          controller.allTracks.isEmpty &&
+                          controller.allCards.isEmpty)
+                        SliverToBoxAdapter(
+                          child: _buildSuggestions(controller.suggestions!),
+                        ),
+                      if (controller.filter == SearchFilter.songs ||
+                          controller.filter == SearchFilter.videos ||
+                          controller.filter == SearchFilter.episodes)
+                        _buildTracksList(controller)
+                      else
+                        _buildCardsGrid(controller),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -153,10 +168,11 @@ class _SearchScreenState extends State<SearchScreen> {
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         border: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(vertical: 14),
         hintStyle: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         suffixIcon: _searchFieldController.text.isNotEmpty
             ? IconButton(
-                icon: const Icon(Icons.clear),
+                icon: const Icon(Icons.clear_rounded),
                 tooltip: tr(context, 'nav-clear-search'),
                 onPressed: () {
                   _searchFieldController.clear();
@@ -165,75 +181,84 @@ class _SearchScreenState extends State<SearchScreen> {
               )
             : null,
       ),
-      style: TypographyTokens.bodyLarge,
+      style: TypographyTokens.bodyLarge.copyWith(color: theme.colorScheme.onSurface),
       textInputAction: TextInputAction.search,
       onSubmitted: _submit,
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.search,
-            size: 64,
-            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: SpacingTokens.md),
-          Text(
-            'Search for music',
-            style: TypographyTokens.titleMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: SpacingTokens.xs),
-          Text(
-            'Enter a query to search songs, artists, albums, and more',
-            style: TypographyTokens.bodyMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
+  Widget _buildRecentSearches() {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        SpacingTokens.lg,
+        SpacingTokens.sm,
+        SpacingTokens.lg,
+        SpacingTokens.xl,
       ),
+      children: [
+        SoneliSectionHeader(
+          title: tr(context, 'mobile-recent-searches'),
+          padding: EdgeInsets.zero,
+          actionIcon: Icons.delete_outline_rounded,
+          actionTooltip: tr(context, 'mobile-clear-recent'),
+          onAction: _clearRecent,
+        ),
+        const SizedBox(height: SpacingTokens.xs),
+        for (final query in _recent)
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(RadiusTokens.lg),
+              onTap: () => _submit(query),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SpacingTokens.sm,
+                  vertical: SpacingTokens.sm + 2,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHigh,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.history_rounded, size: 18, color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(width: SpacingTokens.md),
+                    Expanded(
+                      child: Text(
+                        query,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TypographyTokens.bodyLarge.copyWith(color: scheme.onSurface),
+                      ),
+                    ),
+                    Icon(Icons.north_west_rounded, size: 18, color: scheme.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return const SoneliEmptyState(
+      icon: Icons.search_rounded,
+      title: 'Search for music',
+      message: 'Enter a query to search songs, artists, albums, and more.',
     );
   }
 
   Widget _buildErrorState(YtmSearchController controller) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(SpacingTokens.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: SpacingTokens.md),
-            Text(
-              'Search failed',
-              style: TypographyTokens.titleMedium,
-            ),
-            const SizedBox(height: SpacingTokens.xs),
-            Text(
-              controller.error ?? 'Unknown error',
-              style: TypographyTokens.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: SpacingTokens.lg),
-            FilledButton(
-              onPressed: () => controller.search(),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
+    return SoneliErrorState(
+      title: 'Search failed',
+      message: controller.error,
+      onRetry: () => controller.search(),
     );
   }
 
@@ -242,60 +267,45 @@ class _SearchScreenState extends State<SearchScreen> {
       return const SizedBox.shrink();
     }
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (suggestions.terms.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.all(SpacingTokens.md),
-            child: Text('Suggestions', style: TypographyTokens.titleMedium),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(SpacingTokens.lg, SpacingTokens.md, SpacingTokens.lg, SpacingTokens.xs),
+            child: SoneliSectionHeader(title: 'Suggestions', padding: EdgeInsets.zero),
           ),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: suggestions.terms.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              indent: SpacingTokens.md,
-              endIndent: SpacingTokens.md,
-            ),
-            itemBuilder: (context, index) {
-              final term = suggestions.terms[index];
-              return ListTile(
-                leading: const Icon(Icons.search),
-                title: Text(term.text),
+          for (final term in suggestions.terms)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+              child: SoneliTrackTile(
+                title: term.text,
+                artworkIcon: Icons.search_rounded,
+                artworkSize: 40,
                 onTap: () {
                   _searchFieldController.text = term.text;
                   _controller.updateQuery(term.text);
                   _controller.search();
                 },
-              );
-            },
-          ),
-          if (suggestions.hits.isNotEmpty)
-            const Divider(height: 1),
+              ),
+            ),
         ],
         if (suggestions.hits.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.all(SpacingTokens.md),
-            child: Text('Top results', style: TypographyTokens.titleMedium),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(SpacingTokens.lg, SpacingTokens.md, SpacingTokens.lg, SpacingTokens.xs),
+            child: SoneliSectionHeader(title: 'Top results', padding: EdgeInsets.zero),
           ),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: suggestions.hits.length,
-            separatorBuilder: (_, _) => Divider(
-              height: 1,
-              indent: SpacingTokens.md,
-              endIndent: SpacingTokens.md,
-            ),
-            itemBuilder: (context, index) {
-              final hit = suggestions.hits[index];
-              return _SearchHitTile(
-                hit: hit,
+          for (final hit in suggestions.hits)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+              child: SoneliTrackTile(
+                title: hit.title,
+                subtitle: hit.subtitle,
+                artworkUrl: hit.thumbnailUrl,
+                artworkIcon: _iconForTarget(hit.target),
                 onTap: () => _handleTarget(context, hit.target),
-              );
-            },
-          ),
+              ),
+            ),
+          const SizedBox(height: SpacingTokens.sm),
         ],
       ],
     );
@@ -304,88 +314,115 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildTracksList(YtmSearchController controller) {
     final tracks = controller.allTracks;
     if (tracks.isEmpty) {
-      return SliverFillRemaining(
-        child: Center(
-          child: Text(
-            'No songs found',
-            style: TypographyTokens.bodyMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: SoneliEmptyState(
+          icon: Icons.music_off_rounded,
+          title: 'No songs found',
+          message: 'Try a different spelling or a broader search.',
         ),
       );
     }
-    return SliverList.separated(
-      itemCount: tracks.length + (controller.hasMore ? 1 : 0),
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        indent: SpacingTokens.md,
-        endIndent: SpacingTokens.md,
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(
+        SpacingTokens.sm,
+        SpacingTokens.xs,
+        SpacingTokens.sm,
+        SpacingTokens.xl,
       ),
-      itemBuilder: (context, index) {
-        if (index < tracks.length) {
-          final track = tracks[index];
-          return _TrackListTile(
-            track: track,
-            onTap: () => _playTrack(
-              context,
-              track,
-              queueTracks: tracks,
-              startIndex: index,
-            ),
-            onLongPress: () => showTrackActions(context, track),
-          );
-        }
-        // Load more trigger
-        if (controller.hasMore && !controller.loadingMore) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            controller.loadMore();
-          });
-        }
-        return controller.loadingMore
-            ? const Padding(
-                padding: EdgeInsets.all(SpacingTokens.lg),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : const SizedBox.shrink();
-      },
+      sliver: SliverList.separated(
+        itemCount: tracks.length + (controller.hasMore ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: 2),
+        itemBuilder: (context, index) {
+          if (index < tracks.length) {
+            final track = tracks[index];
+            return SoneliTrackTile(
+              title: track.title,
+              subtitle: track.artistLine,
+              caption: track.album?.name,
+              artworkUrl: track.thumbnailUrl,
+              trailingText: track.duration != null ? _formatDuration(track.duration!) : null,
+              onTap: () => _playTrack(
+                context,
+                track,
+                queueTracks: tracks,
+                startIndex: index,
+              ),
+              onLongPress: () => showTrackActions(context, track),
+            );
+          }
+          if (controller.hasMore && !controller.loadingMore) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              controller.loadMore();
+            });
+          }
+          return controller.loadingMore
+              ? const Padding(
+                  padding: EdgeInsets.all(SpacingTokens.lg),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : const SizedBox.shrink();
+        },
+      ),
     );
   }
 
   Widget _buildCardsGrid(YtmSearchController controller) {
     final cards = controller.allCards;
     if (cards.isEmpty) {
-      return SliverFillRemaining(
-        child: Center(
-          child: Text(
-            'No results found',
-            style: TypographyTokens.bodyMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: SoneliEmptyState(
+          icon: Icons.search_off_rounded,
+          title: 'No results found',
+          message: 'Try a different spelling or a broader search.',
         ),
       );
     }
-    return SliverGrid(
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.8,
-        crossAxisSpacing: SpacingTokens.md,
-        mainAxisSpacing: SpacingTokens.md,
-      ),
-      delegate: SliverChildBuilderDelegate(
-        (context, index) {
-          if (index < cards.length) {
-            final card = cards[index];
-            return _CardGridItem(
-              card: card,
-              onTap: () => _handleTarget(context, card.target),
-            );
-          }
-          return const SizedBox.shrink();
-        },
-        childCount: cards.length,
-      ),
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        final columns = width >= 720 ? 4 : (width >= 480 ? 3 : 2);
+        final textScaler = MediaQuery.textScalerOf(context);
+        final itemWidth =
+            (width - SpacingTokens.lg * 2 - SpacingTokens.md * (columns - 1)) / columns;
+        final textBlock = SpacingTokens.sm +
+            textScaler.scale(14) * 1.5 +
+            2 +
+            textScaler.scale(11) * 1.5 +
+            SpacingTokens.sm;
+        return SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            SpacingTokens.lg,
+            SpacingTokens.sm,
+            SpacingTokens.lg,
+            SpacingTokens.xl,
+          ),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: SpacingTokens.lg,
+              crossAxisSpacing: SpacingTokens.md,
+              mainAxisExtent: itemWidth + textBlock,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final card = cards[index];
+                return SoneliArtworkCard(
+                  title: card.title,
+                  subtitle: card.subtitle,
+                  artworkUrl: card.thumbnailUrl,
+                  circle: card.round,
+                  icon: _iconForTarget(card.target),
+                  semanticLabel: card.title,
+                  onTap: () => _handleTarget(context, card.target),
+                );
+              },
+              childCount: cards.length,
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -415,9 +452,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Failed to load track: ${result.error ?? 'Unknown error'}',
-            ),
+            content: Text('Failed to load track: ${result.error ?? 'Unknown error'}'),
           ),
         );
       }
@@ -491,6 +526,21 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
+String _formatDuration(int seconds) {
+  final mins = seconds ~/ 60;
+  final secs = seconds % 60;
+  return '$mins:${secs.toString().padLeft(2, '0')}';
+}
+
+IconData _iconForTarget(CardTarget target) {
+  return switch (target.type) {
+    TargetType.song => Icons.music_note_rounded,
+    TargetType.album => Icons.album_rounded,
+    TargetType.playlist => Icons.queue_music_rounded,
+    TargetType.artist => Icons.person_rounded,
+  };
+}
+
 /// Filter tabs for search.
 class _FilterTabDelegate extends SliverPersistentHeaderDelegate {
   final YtmSearchController controller;
@@ -499,252 +549,57 @@ class _FilterTabDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.sm),
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: SizedBox(
+        height: 52,
         child: ListView(
           scrollDirection: Axis.horizontal,
-          children: SearchFilter.values.map((filter) {
-            final selected = controller.filter == filter;
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.xs),
-              child: FilterChip(
-                label: Text(filter.label),
-                selected: selected,
-                onSelected: (_) => controller.setFilter(filter),
-                showCheckmark: false,
+          padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+          children: [
+            for (final filter in SearchFilter.values)
+              Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: SpacingTokens.md,
+                  horizontal: SpacingTokens.xs,
                   vertical: SpacingTokens.xs,
                 ),
+                child: FilterChip(
+                  label: Text(filter.label),
+                  selected: controller.filter == filter,
+                  onSelected: (_) => controller.setFilter(filter),
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
+                  side: BorderSide(
+                    color: controller.filter == filter
+                        ? Colors.transparent
+                        : (MediaQuery.highContrastOf(context)
+                            ? scheme.onSurface
+                            : scheme.outlineVariant),
+                  ),
+                  backgroundColor: scheme.surfaceContainerHigh,
+                  selectedColor: scheme.primary,
+                  labelStyle: TypographyTokens.labelLarge.copyWith(
+                    color: controller.filter == filter ? scheme.onPrimary : scheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            );
-          }).toList(),
+          ],
         ),
       ),
     );
   }
 
   @override
-  double get maxExtent => 48;
+  double get maxExtent => 52;
 
   @override
-  double get minExtent => 48;
+  double get minExtent => 52;
 
   @override
   bool shouldRebuild(covariant SliverPersistentHeaderDelegate oldDelegate) {
     // The same controller mutates its filter, so identity is not enough.
     return true;
-  }
-}
-
-/// Search hit tile in suggestions.
-class _SearchHitTile extends StatelessWidget {
-  const _SearchHitTile({required this.hit, required this.onTap});
-
-  final CardItem hit;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      leading: hit.thumbnailUrl != null
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(RadiusTokens.sm),
-              child: Image.network(
-                hit.thumbnailUrl!,
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 48,
-                  height: 48,
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  child: Icon(
-                    _iconForTarget(hit.target),
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            )
-          : Container(
-              width: 48,
-              height: 48,
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                _iconForTarget(hit.target),
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-      title: Text(hit.title, style: TypographyTokens.bodyMedium),
-      subtitle: hit.subtitle.isNotEmpty
-          ? Text(hit.subtitle, style: TypographyTokens.bodySmall.copyWith(
-              color: theme.colorScheme.onSurfaceVariant))
-          : null,
-      onTap: onTap,
-    );
-  }
-
-  IconData _iconForTarget(CardTarget target) {
-    return switch (target.type) {
-      TargetType.song => Icons.music_note,
-      TargetType.album => Icons.album,
-      TargetType.playlist => Icons.queue_music,
-      TargetType.artist => Icons.person,
-    };
-  }
-}
-
-/// Track list tile.
-class _TrackListTile extends StatelessWidget {
-  const _TrackListTile({required this.track, required this.onTap, this.onLongPress});
-
-  final Track track;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      leading: track.thumbnailUrl != null
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(RadiusTokens.sm),
-              child: Image.network(
-                track.thumbnailUrl!,
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 48,
-                  height: 48,
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  child: Icon(
-                    Icons.music_note,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            )
-          : Container(
-              width: 48,
-              height: 48,
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                Icons.music_note,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-      title: Text(track.title, style: TypographyTokens.bodyMedium),
-      subtitle: Text(
-        track.artistLine,
-        style: TypographyTokens.bodySmall.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-      trailing: track.duration != null
-          ? Text(
-              _formatDuration(track.duration!),
-              style: TypographyTokens.labelSmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            )
-          : null,
-      onTap: onTap,
-      onLongPress: onLongPress,
-    );
-  }
-
-  String _formatDuration(int seconds) {
-    final mins = seconds ~/ 60;
-    final secs = seconds % 60;
-    return '$mins:${secs.toString().padLeft(2, '0')}';
-  }
-}
-
-/// Card grid item.
-class _CardGridItem extends StatelessWidget {
-  const _CardGridItem({required this.card, required this.onTap});
-
-  final CardItem card;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final subtitleWidget = card.subtitle.isNotEmpty
-        ? Text(
-            card.subtitle,
-            style: TypographyTokens.labelSmall.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          )
-        : const SizedBox.shrink();
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(RadiusTokens.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildImageWidget(context, theme),
-          const SizedBox(height: SpacingTokens.xs),
-          Text(
-            card.title,
-            style: TypographyTokens.bodySmall.copyWith(fontWeight: FontWeight.w500),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitleWidget,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildImageWidget(BuildContext context, ThemeData theme) {
-    final imageWidget = card.thumbnailUrl != null
-        ? Image.network(
-            card.thumbnailUrl!,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            errorBuilder: (_, _, _) => Container(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                _iconForTarget(card.target),
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          )
-        : Container(
-            color: theme.colorScheme.surfaceContainerHighest,
-            child: Icon(
-              _iconForTarget(card.target),
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          );
-
-    return AspectRatio(
-      aspectRatio: card.round ? 1 : 16 / 9,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          card.round ? RadiusTokens.full : RadiusTokens.sm,
-        ),
-        child: imageWidget,
-      ),
-    );
-  }
-
-  IconData _iconForTarget(CardTarget target) {
-    return switch (target.type) {
-      TargetType.song => Icons.music_note,
-      TargetType.album => Icons.album,
-      TargetType.playlist => Icons.queue_music,
-      TargetType.artist => Icons.person,
-    };
   }
 }

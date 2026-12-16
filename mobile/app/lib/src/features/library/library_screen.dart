@@ -2,23 +2,25 @@
 library;
 
 import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:file_selector/file_selector.dart';
 
 import '../../audio/audio_handler.dart';
 import '../../data/data_barrel.dart';
+import '../../localization/labels.dart';
 import '../../player/player_barrel.dart';
-import '../../shell/settings_sheet.dart';
-import 'history_screen.dart';
-import 'favorites_screen.dart';
-import 'playlists_screen.dart';
-import '../../theme/theme_barrel.dart';
 import '../../player/track_actions.dart';
+import '../../shell/settings_sheet.dart';
+import '../../theme/theme_barrel.dart';
+import '../../widgets/widgets_barrel.dart';
 import '../collection/collection_screen.dart';
+import 'favorites_screen.dart';
+import 'history_screen.dart';
 import 'library_controller.dart';
 import 'local_catalog.dart';
-import '../../localization/labels.dart';
+import 'playlists_screen.dart';
 
 /// Library screen widget.
 class LibraryScreen extends StatefulWidget {
@@ -75,26 +77,66 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final signedIn = AuthController.instance.signedIn;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr(context, 'nav-library'), style: Theme.of(context).textTheme.headlineLarge
-            ?.copyWith(fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: -1.2)),
-        actions: [
-          IconButton(icon: const Icon(Icons.favorite_border), tooltip: 'Favorites', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FavoritesScreen()))),
-          IconButton(icon: const Icon(Icons.queue_music), tooltip: 'Playlists', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlaylistsScreen()))),
-          IconButton(icon: const Icon(Icons.history), tooltip: 'History', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HistoryScreen()))),
-          IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Settings', onPressed: () => showSettingsSheet(context)),
-        ],
-        bottom: !AuthController.instance.signedIn ? null : TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabs: LibraryTab.values.map((tab) {
-            return Tab(
-              icon: Icon(tab.icon),
-              text: tab.label,
-            );
-          }).toList(),
+        titleSpacing: SpacingTokens.lg,
+        title: Text(
+          tr(context, 'nav-library'),
+          style: theme.textTheme.headlineLarge?.copyWith(
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.9,
+          ),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.favorite_border_rounded),
+            tooltip: 'Favorites',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const FavoritesScreen()),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.queue_music_rounded),
+            tooltip: 'Playlists',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PlaylistsScreen()),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'History',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const HistoryScreen()),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: () => showSettingsSheet(context),
+          ),
+        ],
+        bottom: !signedIn
+            ? null
+            : TabBar(
+                controller: _tabController,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                labelColor: scheme.primary,
+                unselectedLabelColor: scheme.onSurfaceVariant,
+                indicatorColor: scheme.primary,
+                indicatorSize: TabBarIndicatorSize.label,
+                dividerColor: Colors.transparent,
+                tabs: LibraryTab.values.map((tab) {
+                  return Tab(
+                    icon: Icon(tab.icon, size: 20),
+                    text: tab.label,
+                  );
+                }).toList(),
+              ),
       ),
       body: AnimatedBuilder(
         animation: _controller,
@@ -102,16 +144,27 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
           // The document catalog is available without an account or a network.
           if (!_wasSignedIn) return _buildSignedOutState();
           if (_controller.loading && !_controller.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const SoneliLoadingState(label: 'Loading library…');
           }
           if (_controller.error != null) {
-            return _buildErrorState(_controller);
+            return SoneliErrorState(
+              title: 'Failed to load library',
+              message: _controller.error,
+              onRetry: () => _controller.load(),
+            );
           }
           if (!_controller.signedIn) {
             return _buildSignedOutState();
           }
           if (!_controller.hasData) {
-            return _buildEmptyState();
+            return SoneliEmptyState(
+              icon: Icons.library_music_outlined,
+              title: 'Library is empty',
+              message: 'Music you save, like, or add to playlists appears here.',
+              actionLabel: tr(context, 'mobile-local-audio'),
+              actionIcon: Icons.library_music_outlined,
+              onAction: _openLocalAudio,
+            );
           }
 
           return TabBarView(
@@ -128,171 +181,76 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   Widget _buildTabContent(LibraryTab tab, LibraryController controller) {
     final content = controller.currentContent;
     if (content.isEmpty) {
-      return _buildEmptyTab(tab);
+      return SoneliEmptyState(
+        icon: tab.icon,
+        title: 'No ${tab.label.toLowerCase()} yet',
+        message: 'Add ${tab.label.toLowerCase()} to see them here.',
+      );
     }
 
     return RefreshIndicator(
       onRefresh: () => controller.refresh(),
       child: switch (tab) {
         LibraryTab.songs => _buildSongsList(content.cast<Track>()),
-        LibraryTab.playlists => _buildPlaylistsGrid(content.cast<CardItem>()),
-        LibraryTab.albums => _buildAlbumsGrid(content.cast<CardItem>()),
-        LibraryTab.artists => _buildArtistsGrid(content.cast<CardItem>()),
+        LibraryTab.playlists => _buildCardsGrid(content.cast<CardItem>()),
+        LibraryTab.albums => _buildCardsGrid(content.cast<CardItem>()),
+        LibraryTab.artists => _buildCardsGrid(content.cast<CardItem>()),
       },
     );
   }
 
   Widget _buildSongsList(List<Track> tracks) {
     return ListView.separated(
-      padding: const EdgeInsets.all(SpacingTokens.md),
-      itemCount: tracks.length,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        indent: SpacingTokens.md,
-        endIndent: SpacingTokens.md,
+      padding: const EdgeInsets.fromLTRB(
+        SpacingTokens.sm,
+        SpacingTokens.sm,
+        SpacingTokens.sm,
+        SpacingTokens.xl,
       ),
+      itemCount: tracks.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 2),
       itemBuilder: (context, index) {
         final track = tracks[index];
-        return LibraryTrackTile(track: track);
+        return LibraryTrackTile(
+          track: track,
+          queueTracks: tracks,
+          startIndex: index,
+        );
       },
     );
   }
 
-  Widget _buildPlaylistsGrid(List<CardItem> playlists) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(SpacingTokens.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.85,
-        crossAxisSpacing: SpacingTokens.md,
-        mainAxisSpacing: SpacingTokens.md,
-      ),
-      itemCount: playlists.length,
-      itemBuilder: (context, index) {
-        final playlist = playlists[index];
-        return LibraryGridItem(item: playlist);
+  Widget _buildCardsGrid(List<CardItem> items) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= 720 ? 4 : (width >= 480 ? 3 : 2);
+        const horizontal = SpacingTokens.lg;
+        final itemWidth =
+            (width - horizontal * 2 - SpacingTokens.md * (columns - 1)) / columns;
+        final textScaler = MediaQuery.textScalerOf(context);
+        final textBlock = SpacingTokens.sm +
+            textScaler.scale(14) * 1.5 +
+            2 +
+            textScaler.scale(11) * 1.5 +
+            SpacingTokens.sm;
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(
+            horizontal,
+            SpacingTokens.md,
+            horizontal,
+            SpacingTokens.xl,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: SpacingTokens.lg,
+            crossAxisSpacing: SpacingTokens.md,
+            mainAxisExtent: itemWidth + textBlock,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, index) => LibraryGridItem(item: items[index]),
+        );
       },
-    );
-  }
-
-  Widget _buildAlbumsGrid(List<CardItem> albums) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(SpacingTokens.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.85,
-        crossAxisSpacing: SpacingTokens.md,
-        mainAxisSpacing: SpacingTokens.md,
-      ),
-      itemCount: albums.length,
-      itemBuilder: (context, index) {
-        final album = albums[index];
-        return LibraryGridItem(item: album);
-      },
-    );
-  }
-
-  Widget _buildArtistsGrid(List<CardItem> artists) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(SpacingTokens.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.85,
-        crossAxisSpacing: SpacingTokens.md,
-        mainAxisSpacing: SpacingTokens.md,
-      ),
-      itemCount: artists.length,
-      itemBuilder: (context, index) {
-        final artist = artists[index];
-        return LibraryGridItem(item: artist);
-      },
-    );
-  }
-
-  Widget _buildEmptyTab(LibraryTab tab) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            tab.icon,
-            size: 64,
-            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: SpacingTokens.md),
-          Text(
-            'No ${tab.label.toLowerCase()} yet',
-            style: TypographyTokens.titleMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: SpacingTokens.xs),
-          Text(
-            'Add ${tab.label.toLowerCase()} to see them here',
-            style: TypographyTokens.bodyMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.library_music,
-            size: 64,
-            color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: SpacingTokens.md),
-          Text(
-            'Library is empty',
-            style: TypographyTokens.titleMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildErrorState(LibraryController controller) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(SpacingTokens.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: SpacingTokens.md),
-            Text(
-              'Failed to load library',
-              style: TypographyTokens.titleMedium,
-            ),
-            const SizedBox(height: SpacingTokens.xs),
-            Text(
-              controller.error ?? 'Unknown error',
-              style: TypographyTokens.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: SpacingTokens.lg),
-            FilledButton(
-              onPressed: () => controller.load(),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -336,85 +294,190 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
       builder: (context, snapshot) {
         final catalog = snapshot.data;
         final all = catalog?.items ?? const <MediaItem>[];
-        final items = all.reversed.where((item) =>
-          (!_favoritesOnly || catalog!.favorite(item.id)) &&
-          item.title.toLowerCase().contains(_query.toLowerCase())).toList();
+        final items = all.reversed.where((item) {
+          return (!_favoritesOnly || catalog!.favorite(item.id)) &&
+              item.title.toLowerCase().contains(_query.toLowerCase());
+        }).toList();
         if (_sortByTitle) {
           items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
         }
-        return ListView.builder(
-          padding: const EdgeInsets.all(SpacingTokens.md),
-          itemCount: 1 + items.length,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (all.isNotEmpty) TextField(
-                  onChanged: (value) => setState(() => _query = value.trim()),
-                  decoration: InputDecoration(
-                    hintText: tr(context, 'mobile-find-local'),
-                    prefixIcon: const Icon(Icons.search_rounded),
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(
+            SpacingTokens.lg,
+            SpacingTokens.md,
+            SpacingTokens.lg,
+            SpacingTokens.xxl,
+          ),
+          children: [
+            _buildLocalHero(all.isEmpty),
+            const SizedBox(height: SpacingTokens.lg),
+            if (all.isNotEmpty) ...[
+              TextField(
+                onChanged: (value) => setState(() => _query = value.trim()),
+                decoration: InputDecoration(
+                  hintText: tr(context, 'mobile-find-local'),
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  filled: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(RadiusTokens.lg),
+                    borderSide: BorderSide.none,
                   ),
                 ),
-                Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: OutlinedButton.icon(
-                  onPressed: _openLocalAudio,
-                  icon: const Icon(Icons.library_music_outlined),
-                  label: Text(tr(context, 'mobile-local-audio')))),
-                if (all.isEmpty)
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(tr(context, 'mobile-library-intro'),
-                        style: Theme.of(context).textTheme.bodyLarge))
-                else ...[
-                  Wrap(spacing: 8, children: [
-                    FilterChip(label: Text(tr(context, 'mobile-local-favorites')),
-                      selected: _favoritesOnly,
-                      onSelected: (value) => setState(() => _favoritesOnly = value)),
-                    PopupMenuButton<bool>(
-                      tooltip: tr(context, 'mobile-library-sort'),
-                      initialValue: _sortByTitle,
-                      icon: const Icon(Icons.sort),
-                      onSelected: (value) => setState(() => _sortByTitle = value),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(value: false, child: Text(tr(context, 'mobile-recently-added'))),
-                        PopupMenuItem(value: true, child: Text(tr(context, 'mobile-library-title'))),
-                      ]),
-                  ]),
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(tr(context, _sortByTitle ? 'mobile-library-title' : 'mobile-recently-added'),
-                        style: Theme.of(context).textTheme.titleLarge)),
-                  if (items.isEmpty) Text(tr(context, 'mobile-no-local-matches')),
+              ),
+              const SizedBox(height: SpacingTokens.md),
+              Row(
+                children: [
+                  FilterChip(
+                    label: Text(tr(context, 'mobile-local-favorites')),
+                    selected: _favoritesOnly,
+                    shape: const StadiumBorder(),
+                    showCheckmark: false,
+                    onSelected: (value) => setState(() => _favoritesOnly = value),
+                  ),
+                  const Spacer(),
+                  PopupMenuButton<bool>(
+                    tooltip: tr(context, 'mobile-library-sort'),
+                    initialValue: _sortByTitle,
+                    icon: const Icon(Icons.sort_rounded),
+                    onSelected: (value) => setState(() => _sortByTitle = value),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: false, child: Text(tr(context, 'mobile-recently-added'))),
+                      PopupMenuItem(value: true, child: Text(tr(context, 'mobile-library-title'))),
+                    ],
+                  ),
                 ],
-              ]);
-            }
-            final item = items[index - 1];
-            final favorite = catalog!.favorite(item.id);
-            return ListTile(
-              key: ValueKey(item.id),
-              title: Text(item.title),
-              leading: IconButton(
-                tooltip: tr(context, favorite ? 'mobile-local-unfavorite' : 'mobile-local-favorite'),
-                icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
-                onPressed: () => _changeCatalog(catalog.toggleFavorite(item.id)),
               ),
-              trailing: IconButton(
-                tooltip: tr(context, 'mobile-local-remove'),
-                icon: const Icon(Icons.remove_circle_outline),
-                onPressed: () => _changeCatalog(catalog.remove(item.id)),
+              const SizedBox(height: SpacingTokens.xs),
+              SoneliSectionHeader(
+                title: tr(
+                  context,
+                  _sortByTitle ? 'mobile-library-title' : 'mobile-recently-added',
+                ),
+                padding: EdgeInsets.zero,
               ),
-              onTap: () async {
-                try {
-                  await playerController.updateQueue(items, startIndex: index - 1);
-                } catch (_) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(tr(context, 'mobile-local-error'))),
-                    );
-                  }
-                }
-              },
-            );
-          },
+              const SizedBox(height: SpacingTokens.sm),
+              if (items.isEmpty)
+                SoneliEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: tr(context, 'mobile-no-local-matches'),
+                )
+              else
+                for (final item in items)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: SpacingTokens.xs),
+                    child: _buildLocalItem(context, catalog!, item, items),
+                  ),
+            ],
+          ],
         );
+      },
+    );
+  }
+
+  Widget _buildLocalHero(bool empty) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(SpacingTokens.lg),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(RadiusTokens.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(RadiusTokens.md + 2),
+                ),
+                child: Icon(Icons.library_music_rounded, color: scheme.onPrimaryContainer),
+              ),
+              const SizedBox(width: SpacingTokens.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'On this device',
+                      style: (theme.textTheme.titleMedium ?? TypographyTokens.titleMedium)
+                          .copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      tr(context, 'mobile-library-intro'),
+                      style: TypographyTokens.bodySmall.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: SpacingTokens.md),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: _openLocalAudio,
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: Text(tr(context, 'mobile-local-audio')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocalItem(
+    BuildContext context,
+    LocalCatalog catalog,
+    MediaItem item,
+    List<MediaItem> queue,
+  ) {
+    final favorite = catalog.favorite(item.id);
+    final scheme = Theme.of(context).colorScheme;
+    return SoneliTrackTile(
+      key: ValueKey(item.id),
+      title: item.title,
+      subtitle: item.artist,
+      artworkIcon: Icons.audio_file_rounded,
+      artworkSize: 44,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: tr(context, favorite ? 'mobile-local-unfavorite' : 'mobile-local-favorite'),
+            icon: Icon(
+              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              color: favorite ? scheme.primary : null,
+            ),
+            onPressed: () => _changeCatalog(catalog.toggleFavorite(item.id)),
+          ),
+          IconButton(
+            tooltip: tr(context, 'mobile-local-remove'),
+            icon: const Icon(Icons.remove_circle_outline_rounded),
+            onPressed: () => _changeCatalog(catalog.remove(item.id)),
+          ),
+        ],
+      ),
+      onTap: () async {
+        try {
+          final index = queue.indexWhere((entry) => entry.id == item.id);
+          await playerController.updateQueue(queue, startIndex: index < 0 ? 0 : index);
+        } catch (_) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(tr(context, 'mobile-local-error'))),
+            );
+          }
+        }
       },
     );
   }
@@ -445,63 +508,12 @@ class LibraryTrackTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      leading: track.thumbnailUrl != null
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(RadiusTokens.sm),
-              child: Image.network(
-                track.thumbnailUrl!,
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
-                  width: 48,
-                  height: 48,
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  child: Icon(
-                    Icons.music_note,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            )
-          : Container(
-              width: 48,
-              height: 48,
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                Icons.music_note,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-      title: Text(track.title, style: TypographyTokens.bodyMedium),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            track.artistLine,
-            style: TypographyTokens.bodySmall.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (track.album != null)
-            Text(
-              track.album!.name,
-              style: TypographyTokens.labelSmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-              ),
-            ),
-        ],
-      ),
-      trailing: track.duration != null
-          ? Text(
-              _formatDuration(track.duration!),
-              style: TypographyTokens.labelSmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            )
-          : null,
+    return SoneliTrackTile(
+      title: track.title,
+      subtitle: track.artistLine,
+      caption: track.album?.name,
+      artworkUrl: track.thumbnailUrl,
+      trailingText: track.duration != null ? _formatDuration(track.duration!) : null,
       onTap: () => _playTrack(context),
       onLongPress: () => showTrackActions(context, track),
     );
@@ -555,35 +567,14 @@ class LibraryGridItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final subtitleWidget = item.subtitle.isNotEmpty
-        ? Text(
-            item.subtitle,
-            style: TypographyTokens.labelSmall.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          )
-        : const SizedBox.shrink();
-
-    return InkWell(
+    return SoneliArtworkCard(
+      title: item.title,
+      subtitle: item.subtitle,
+      artworkUrl: item.thumbnailUrl,
+      circle: item.round,
+      icon: _iconForTarget(item.target),
+      semanticLabel: item.title,
       onTap: () => _open(context),
-      borderRadius: BorderRadius.circular(RadiusTokens.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildImageWidget(context, theme),
-          const SizedBox(height: SpacingTokens.xs),
-          Text(
-            item.title,
-            style: TypographyTokens.bodySmall.copyWith(fontWeight: FontWeight.w500),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitleWidget,
-        ],
-      ),
     );
   }
 
@@ -617,45 +608,12 @@ class LibraryGridItem extends StatelessWidget {
     }
   }
 
-  Widget _buildImageWidget(BuildContext context, ThemeData theme) {
-    final imageWidget = item.thumbnailUrl != null
-        ? Image.network(
-            item.thumbnailUrl!,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            errorBuilder: (_, _, _) => Container(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                _iconForTarget(item.target),
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          )
-        : Container(
-            color: theme.colorScheme.surfaceContainerHighest,
-            child: Icon(
-              _iconForTarget(item.target),
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          );
-
-    return AspectRatio(
-      aspectRatio: item.round ? 1 : 1,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          item.round ? RadiusTokens.full : RadiusTokens.sm,
-        ),
-        child: imageWidget,
-      ),
-    );
-  }
-
   IconData _iconForTarget(CardTarget target) {
     return switch (target.type) {
-      TargetType.song => Icons.music_note,
-      TargetType.album => Icons.album,
-      TargetType.playlist => Icons.queue_music,
-      TargetType.artist => Icons.person,
+      TargetType.song => Icons.music_note_rounded,
+      TargetType.album => Icons.album_rounded,
+      TargetType.playlist => Icons.queue_music_rounded,
+      TargetType.artist => Icons.person_rounded,
     };
   }
 }

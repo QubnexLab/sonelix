@@ -1,4 +1,4 @@
-import java.util.Properties
+﻿import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -49,7 +49,7 @@ android {
     buildTypes {
         debug {
             // Device tests must not replace the signed app or its document grants.
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".dev"
         }
         release {
             signingConfig = if (hasReleaseKey) {
@@ -98,3 +98,4 @@ kotlin {
 flutter {
     source = "../.."
 }
+

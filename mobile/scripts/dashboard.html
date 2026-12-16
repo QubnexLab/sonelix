@@ -1,0 +1,90 @@
+﻿<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonelix Live Studio</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#111;color:#eee}
+header{padding:16px 20px;background:#1b1b1b;border-bottom:1px solid #333;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0} .pill{padding:4px 10px;border-radius:999px;background:#2a2a2a;font-size:12px}
+main{display:grid;grid-template-columns:360px 1fr 360px;gap:16px;padding:16px}
+.card{background:#1a1a1a;border:1px solid #333;border-radius:12px;padding:14px}
+button{background:#2d6cdf;color:#fff;border:0;border-radius:8px;padding:10px 12px;margin:4px 4px 4px 0;cursor:pointer}
+button.warn{background:#8a4b00} button.danger{background:#8a1f1f}
+pre{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:35vh;overflow:auto;background:#0d0d0d;padding:10px;border-radius:8px}
+img{max-width:100%;border-radius:8px;border:1px solid #333;background:#000}
+small{color:#aaa} label{display:block;font-size:12px;margin-top:8px;color:#bbb}
+input[type=range]{width:100%} input[type=color]{width:100%;height:36px;border:0;background:none}
+select{width:100%;padding:8px;border-radius:8px;background:#222;color:#eee;border:1px solid #444}
+.row{display:flex;gap:8px;align-items:center}
+@media(max-width:1200px){main{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Sonelix Live Studio</h1><span class="pill" id="status">status: ...</span><span class="pill" id="device">device: ...</span></header>
+<main>
+  <div class="card">
+    <h3>Controls</h3>
+    <div>
+      <button onclick="post('/api/flutter-run')">Launch / Attach</button>
+      <button onclick="post('/api/hot-reload')">Hot Reload (r)</button>
+      <button onclick="post('/api/hot-restart')" class="warn">Hot Restart (R)</button>
+      <button onclick="post('/api/stop')" class="danger">Stop</button>
+    </div>
+    <div style="margin-top:8px">
+      <button onclick="shot()">Capture Screenshot</button>
+      <button onclick="post('/api/analyze')">Analyze</button>
+      <button onclick="post('/api/test')">Run Tests</button>
+      <button onclick="gitDiff()">Git Diff</button>
+    </div>
+    <p><small>Interactive screen: use scrcpy window. Dashboard screenshot is for capture/preview. DevTools/Inspector: run <code>flutter run</code> and open the DevTools URL from logs.</small></p>
+    <h3>Device</h3><pre id="devinfo">loading...</pre>
+    <h3>Last result</h3><pre id="meta">loading...</pre>
+  </div>
+
+  <div class="card">
+    <h3>Live screen (ADB capture)</h3>
+    <img id="shot" alt="No screenshot yet" />
+    <div style="margin-top:8px"><small>Click Capture Screenshot to refresh. For real interactive control, use scrcpy.</small></div>
+    <h3>Logs</h3><pre id="logs">loading...</pre>
+  </div>
+
+  <div class="card">
+    <h3>Design tokens (real source apply)</h3>
+    <small>Edits write to <code>dev_design_overrides.dart</code>. Click Apply, then Hot Reload.</small>
+    <label>Seed color</label><input id="seedColor" type="color" value="#6a5ae0">
+    <label>Theme mode</label>
+    <select id="themeMode"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <label>Font scale <span id="fontScaleV"></span></label><input id="fontScale" type="range" min="0.8" max="1.6" step="0.05" value="1.0">
+    <label>Corner radius <span id="cornerRadiusV"></span></label><input id="cornerRadius" type="range" min="0" max="40" step="1" value="20">
+    <label>Spacing scale <span id="spacingScaleV"></span></label><input id="spacingScale" type="range" min="0.8" max="1.4" step="0.05" value="1.0">
+    <label>Animation speed <span id="animationScaleV"></span></label><input id="animationScale" type="range" min="0" max="2" step="0.05" value="1.0">
+    <label class="row"><input id="amoled" type="checkbox"> AMOLED dark</label>
+    <div style="margin-top:10px">
+      <button onclick="applyDesign()">Apply to source</button>
+      <button onclick="applyDesign()">Apply + Hot Reload</button>
+      <button onclick="undoDesign()" class="warn">Undo</button>
+      <button onclick="resetDesign()" class="danger">Reset</button>
+    </div>
+    <h3>Git diff</h3><pre id="diff">(click Git Diff)</pre>
+  </div>
+</main>
+<script>
+function vals(){return {seedColor:seedColor.value,themeMode:themeMode.value,fontScale:+fontScale.value,cornerRadius:+cornerRadius.value,spacingScale:+spacingScale.value,animationScale:+animationScale.value,amoled:amoled.checked};}
+function syncLabels(){fontScaleV.textContent=fontScale.value;cornerRadiusV.textContent=cornerRadius.value;spacingScaleV.textContent=spacingScale.value;animationScaleV.textContent=animationScale.value;}
+['fontScale','cornerRadius','spacingScale','animationScale'].forEach(id=>document.getElementById(id).addEventListener('input',syncLabels));
+async function post(url){ const r=await fetch(url,{method:'POST'}); const j=await r.json(); alert(JSON.stringify(j)); refresh(); return j; }
+async function applyDesign(){ const r=await fetch('/api/design',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())}); const j=await r.json(); if(j.design) loadDesign(j.design); return j; }
+async function undoDesign(){ const r=await fetch('/api/design-undo',{method:'POST'}); const j=await r.json(); if(j.design) loadDesign(j.design); refresh(); }
+async function resetDesign(){ loadDesign({seedColor:'#6A5AE0',themeMode:'system',fontScale:1.0,cornerRadius:20,spacingScale:1.0,animationScale:1.0,amoled:false}); await applyDesign(); }
+function loadDesign(d){ if(!d||d.error) return; seedColor.value=d.seedColor||'#6A5AE0'; themeMode.value=d.themeMode||'system'; fontScale.value=d.fontScale||1.0; cornerRadius.value=d.cornerRadius||20; spacingScale.value=d.spacingScale||1.0; animationScale.value=d.animationScale||1.0; amoled.checked=!!d.amoled; syncLabels(); }
+async function gitDiff(){ const r=await fetch('/api/git-diff',{method:'POST'}); const j=await r.json(); diff.textContent=j.diff||'(no diff)'; }
+async function refresh(){
+  try{
+    const r=await fetch('/api/status'); const j=await r.json();
+    document.getElementById('status').textContent='status: '+(j.status||'idle');
+    document.getElementById('device').textContent='device: '+(j.device ? (j.device.model+' '+j.device.serial) : 'none');
+    document.getElementById('devinfo').textContent=j.device?JSON.stringify(j.device,null,2):'No device/emulator detected. Start emulator or connect device.';
+    document.getElementById('meta').textContent='last reload: '+(j.last_reload||'-')+'\nlast error: '+(j.last_error||'-');
+    document.getElementById('logs').textContent=(j.logs||[]).join('\n');
+    if(j.design) loadDesign(j.design);
+  }catch(e){ document.getElementById('logs').textContent='Dashboard API error: '+e; }
+}
+async function shot(){ document.getElementById('shot').src='/api/screenshot?ts='+Date.now(); }
+syncLabels(); refresh(); setInterval(refresh, 5000);
+</script></body></html>

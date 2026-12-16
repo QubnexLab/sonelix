@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'tokens.dart';
 import 'palettes.dart';
 import 'theme_controller.dart';
+import 'dev_design_overrides.dart';
 
 /// Keep system-bar icons readable even on screens without an AppBar.
 SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
@@ -23,20 +24,33 @@ SystemUiOverlayStyle sonelixSystemUiOverlay(ThemeData theme) {
 
 /// Build the [ThemeData] for the given [ThemePalette] and [Brightness].
 ThemeData buildTheme(ThemePalette palette, Brightness brightness) {
-  final scheme = brightness == Brightness.light
+  var scheme = brightness == Brightness.light
       ? palette.lightScheme()
       : palette.darkScheme();
+
+  if (DevDesignOverrides.enabled) {
+    final seed = Color(DevDesignOverrides.seedColor);
+    scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+    if (DevDesignOverrides.amoled && brightness == Brightness.dark) {
+      scheme = scheme.copyWith(surface: Colors.black);
+    }
+  }
+
+  final radius = DevDesignOverrides.enabled ? DevDesignOverrides.cornerRadius : RadiusTokens.md;
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    visualDensity: VisualDensity.standard,
     scaffoldBackgroundColor: brightness == Brightness.light
         ? palette.backgroundLight ?? scheme.surface
         : palette.backgroundDark ?? scheme.surface,
     brightness: brightness,
 
     // Typography - use our custom scale
-    textTheme: _buildTextTheme(scheme),
+    textTheme: _buildTextTheme(scheme).apply(
+      fontSizeFactor: DevDesignOverrides.enabled ? DevDesignOverrides.fontScale : 1.0,
+    ),
 
     // App bar theme
     appBarTheme: AppBarTheme(
@@ -102,7 +116,7 @@ ThemeData buildTheme(ThemePalette palette, Brightness brightness) {
       shadowColor: scheme.shadow,
       elevation: ElevationTokens.level1,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(RadiusTokens.md),
+        borderRadius: BorderRadius.circular(radius),
       ),
       margin: const EdgeInsets.all(SpacingTokens.sm),
     ),

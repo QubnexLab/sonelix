@@ -64,7 +64,6 @@ class UpdateController extends ChangeNotifier {
   DateTime _lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
   String? _verifiedApkPath;
   String? _verifiedApkVersion;
-  String? _verifiedApkSha256;
 
   UpdatePhase get phase => _phase;
   UpdateRelease? get release => _release;
@@ -130,7 +129,6 @@ class UpdateController extends ChangeNotifier {
           : DateTime.fromMillisecondsSinceEpoch(millis);
       _verifiedApkPath = prefs.getString('update_verified_apk_path');
       _verifiedApkVersion = prefs.getString('update_verified_apk_version');
-      _verifiedApkSha256 = prefs.getString('update_verified_apk_sha256');
     } catch (_) {
       // Defaults remain usable if preferences are unavailable.
     }
@@ -396,7 +394,6 @@ class UpdateController extends ChangeNotifier {
       if (info.versionCode > oldCode) {
         _verifiedApkPath = null;
         _verifiedApkVersion = null;
-        _verifiedApkSha256 = null;
         await _clearVerifiedDownloadPrefs();
         _phase = UpdatePhase.upToDate;
         _message = 'Update installed successfully (version ${info.versionName}+${info.versionCode}).';
@@ -475,7 +472,6 @@ class UpdateController extends ChangeNotifier {
   Future<void> _saveVerifiedDownload(String path, String version, String sha256) async {
     _verifiedApkPath = path;
     _verifiedApkVersion = version;
-    _verifiedApkSha256 = sha256;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('update_verified_apk_path', path);

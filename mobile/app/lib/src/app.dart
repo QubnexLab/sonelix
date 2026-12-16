@@ -22,6 +22,7 @@ import 'features/search/search_barrel.dart';
 import 'features/library/library_barrel.dart';
 import 'player/mini_player.dart';
 import 'update/update_controller.dart';
+import 'theme/dev_design_overrides.dart';
 
 /// The root app widget.
 class YtmApp extends StatefulWidget {
@@ -128,11 +129,14 @@ class _YtmAppState extends State<YtmApp> {
             );
           },
           themeAnimationDuration: _themeController.reduceMotion
-              ? Duration.zero : const Duration(milliseconds: 200),
+              ? Duration.zero
+              : Duration(milliseconds: (200 * (DevDesignOverrides.enabled ? DevDesignOverrides.animationScale : 1.0)).round()),
           debugShowCheckedModeBanner: false,
           theme: buildTheme(_themeController.palette, Brightness.light),
           darkTheme: buildTheme(_themeController.palette, Brightness.dark),
-          themeMode: _themeModeFromBrightness(_themeController.brightnessMode),
+          themeMode: DevDesignOverrides.enabled && DevDesignOverrides.themeMode != 'system'
+              ? (DevDesignOverrides.themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light)
+              : _themeModeFromBrightness(_themeController.brightnessMode),
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

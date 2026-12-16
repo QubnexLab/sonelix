@@ -59,6 +59,11 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "appInfo" -> result.success(appInfo())
                     "isWifiConnected" -> result.success(isWifiConnected())
+                    "canInstallPackages" -> result.success(canInstallPackages())
+                    "openInstallPermissionSettings" -> {
+                        openInstallPermissionSettings()
+                        result.success(null)
+                    }
                     "verifyApk" -> {
                         val path = call.argument<String>("path")
                             ?: throw IllegalArgumentException("missing path")
@@ -103,6 +108,24 @@ class MainActivity : AudioServiceActivity() {
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
+    private fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun openInstallPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val settings = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            )
+            startActivity(settings)
+        }
+    }
+
     private fun verifyApk(
         path: String,
         expectedPackage: String,
@@ -145,14 +168,8 @@ class MainActivity : AudioServiceActivity() {
         if (!isInCache(canonical)) {
             return mapOf("opened" to false, "needsPermission" to false, "error" to "Downloaded file is outside the app cache.")
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !packageManager.canRequestPackageInstalls()
-        ) {
-            val settings = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName"),
-            )
-            startActivity(settings)
+        if (!canInstallPackages()) {
+            openInstallPermissionSettings()
             return mapOf("opened" to false, "needsPermission" to true, "error" to null)
         }
         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", canonical)

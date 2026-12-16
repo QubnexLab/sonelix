@@ -9,13 +9,28 @@ class UpdateSettingsSection extends StatefulWidget {
   State<UpdateSettingsSection> createState() => _UpdateSettingsSectionState();
 }
 
-class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
+class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with WidgetsBindingObserver {
   final UpdateController _controller = UpdateController.instance;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller.initialize();
+    _controller.syncInstalledVersion();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _controller.syncInstalledVersion();
+    }
   }
 
   @override
@@ -168,11 +183,26 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> {
                         ),
                       ] else if (c.isAndroid) ...[
                         const SizedBox(height: 8),
-                        FilledButton.icon(
-                          onPressed: c.downloadAndInstall,
-                          icon: const Icon(Icons.download),
-                          label: const Text('Download and install'),
-                        ),
+                        if (c.hasVerifiedDownload)
+                          FilledButton.icon(
+                            onPressed: c.busy ? null : c.installVerifiedDownload,
+                            icon: const Icon(Icons.install_mobile),
+                            label: const Text('Install downloaded update'),
+                          )
+                        else
+                          FilledButton.icon(
+                            onPressed: c.downloadAndInstall,
+                            icon: const Icon(Icons.download),
+                            label: const Text('Download and install'),
+                          ),
+                        if (c.hasVerifiedDownload)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Verified APK is ready. Android will ask for confirmation before installing.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
                         if (c.phase == UpdatePhase.error)
                           TextButton.icon(
                             onPressed: c.retryDownload,

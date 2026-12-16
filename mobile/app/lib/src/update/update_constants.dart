@@ -1,7 +1,7 @@
 ﻿/// Shared updater constants. Keep the version in sync with pubspec.yaml.
-const String kSonelixVersion = '1.1.7+11';
-const String kSonelixVersionName = '1.1.7';
-const int kSonelixVersionCode = 11;
+const String kSonelixVersion = '1.1.8+12';
+const String kSonelixVersionName = '1.1.8';
+const int kSonelixVersionCode = 12;
 
 const String kUpdateOwner = 'QubnexLab';
 const String kUpdateRepo = 'sonelix-progress';
@@ -19,4 +19,5 @@ const String kUpdatePrereleaseKey = 'sonelix_update_prerelease';
 const String kUpdateLastCheckKey = 'sonelix_update_last_check_ms';
 
 const Duration kUpdateCheckInterval = Duration(hours: 24);
+
 

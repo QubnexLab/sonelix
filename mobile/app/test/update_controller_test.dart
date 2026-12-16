@@ -35,6 +35,7 @@ class FakePlatform implements UpdatePlatform {
   String? verifyError;
   bool installOpened = true;
   bool installNeedsPermission = false;
+  bool canInstall = true;
   String? installedPath;
   int? lastMinVersionCode;
   String? lastExpectedPackage;
@@ -59,6 +60,12 @@ class FakePlatform implements UpdatePlatform {
 
   @override
   Future<bool> isWifiConnected() async => wifi;
+
+  @override
+  Future<bool> canInstallPackages() async => canInstall;
+
+  @override
+  Future<void> openInstallPermissionSettings() async {}
 
   @override
   Future<ApkVerification> verifyApk({
@@ -335,5 +342,69 @@ void main() {
     final path = platform.installedPath!;
     expect(path.contains('..${Platform.pathSeparator}'), isFalse);
     expect(path, contains('Sonelix-1.1.7_.._.._escape.apk'));
+  });
+
+  test('verified download is reused without re-downloading', () async {
+    final bytes = utf8.encode('apk-bytes');
+    final digest = sha256.convert(bytes).toString();
+    downloader.apkBytes = bytes;
+    downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
+    source.result = UpdateCheckResult(latest: releaseWithAssets(version: '1.1.7'), updateAvailable: true);
+    await controller.initialize();
+    await controller.checkForUpdates();
+    await controller.downloadAndInstall();
+    expect(downloader.calls, 2); // apk + sums
+    expect(controller.hasVerifiedDownload, isTrue);
+
+    platform.installedPath = null;
+    await controller.downloadAndInstall();
+    expect(downloader.calls, 2); // reused, no re-download
+    expect(controller.phase, UpdatePhase.installing);
+    expect(controller.message, contains('Installer opened'));
+  });
+
+  test('permission-needed install keeps verified download ready', () async {
+    final bytes = utf8.encode('apk-bytes');
+    final digest = sha256.convert(bytes).toString();
+    downloader.apkBytes = bytes;
+    downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
+    platform.installNeedsPermission = true;
+    source.result = UpdateCheckResult(latest: releaseWithAssets(version: '1.1.7'), updateAvailable: true);
+    await controller.initialize();
+    await controller.checkForUpdates();
+    await controller.downloadAndInstall();
+
+    expect(controller.hasVerifiedDownload, isTrue);
+    expect(controller.phase, UpdatePhase.available);
+    expect(controller.message, contains('Install downloaded update'));
+
+    platform.installNeedsPermission = false;
+    await controller.installVerifiedDownload();
+    expect(platform.installedPath, isNotNull);
+    expect(downloader.calls, 2);
+  });
+
+  test('syncInstalledVersion marks update successful after install', () async {
+    final bytes = utf8.encode('apk-bytes');
+    final digest = sha256.convert(bytes).toString();
+    downloader.apkBytes = bytes;
+    downloader.sumsContent = '$digest  Sonelix-Android-universal.apk\n';
+    source.result = UpdateCheckResult(latest: releaseWithAssets(version: '1.1.7'), updateAvailable: true);
+    await controller.initialize();
+    await controller.checkForUpdates();
+    await controller.downloadAndInstall();
+    expect(controller.hasVerifiedDownload, isTrue);
+
+    platform.info = const AppInfo(
+      packageId: kAndroidPackageId,
+      versionName: '1.1.7',
+      versionCode: 11,
+      signerSha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    );
+    await controller.syncInstalledVersion();
+
+    expect(controller.phase, UpdatePhase.upToDate);
+    expect(controller.message, contains('Update installed successfully'));
+    expect(controller.hasVerifiedDownload, isFalse);
   });
 }

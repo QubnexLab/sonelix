@@ -78,6 +78,8 @@ abstract class UpdatePlatform {
   bool get isIOS;
   Future<AppInfo> appInfo();
   Future<bool> isWifiConnected();
+  Future<bool> canInstallPackages();
+  Future<void> openInstallPermissionSettings();
   Future<ApkVerification> verifyApk({
     required String path,
     required String expectedPackageId,
@@ -119,6 +121,18 @@ class MethodChannelUpdatePlatform implements UpdatePlatform {
   Future<bool> isWifiConnected() async {
     if (!isAndroid) return true;
     return await _channel.invokeMethod<bool>('isWifiConnected') ?? false;
+  }
+
+  @override
+  Future<bool> canInstallPackages() async {
+    if (!isAndroid) return false;
+    return await _channel.invokeMethod<bool>('canInstallPackages') ?? true;
+  }
+
+  @override
+  Future<void> openInstallPermissionSettings() async {
+    if (!isAndroid) return;
+    await _channel.invokeMethod<void>('openInstallPermissionSettings');
   }
 
   @override

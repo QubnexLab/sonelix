@@ -62,6 +62,9 @@ class UpdateController extends ChangeNotifier {
   DownloadCancelToken? _cancelToken;
   Future<void>? _initFuture;
   DateTime _lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _verifiedApkPath;
+  String? _verifiedApkVersion;
+  String? _verifiedApkSha256;
 
   UpdatePhase get phase => _phase;
   UpdateRelease? get release => _release;
@@ -95,6 +98,13 @@ class UpdateController extends ChangeNotifier {
         '$currentVersion+$currentVersionCode',
       );
 
+  bool get hasVerifiedDownload =>
+      _verifiedApkPath != null &&
+      _verifiedApkVersion == _release?.version &&
+      File(_verifiedApkPath!).existsSync();
+
+  String? get verifiedApkPath => _verifiedApkPath;
+
   bool get busy =>
       _phase == UpdatePhase.checking ||
       _phase == UpdatePhase.downloading ||
@@ -118,6 +128,9 @@ class UpdateController extends ChangeNotifier {
       _lastCheck = millis == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(millis);
+      _verifiedApkPath = prefs.getString('update_verified_apk_path');
+      _verifiedApkVersion = prefs.getString('update_verified_apk_version');
+      _verifiedApkSha256 = prefs.getString('update_verified_apk_sha256');
     } catch (_) {
       // Defaults remain usable if preferences are unavailable.
     }
@@ -129,6 +142,7 @@ class UpdateController extends ChangeNotifier {
     await initialize();
     // iOS updates are delivered only through TestFlight or the App Store.
     if (!_platform.isAndroid) return null;
+    await syncInstalledVersion();
     if (!_autoCheck) return null;
     final last = _lastCheck;
     if (last != null && _now().difference(last) < kUpdateCheckInterval) {
@@ -198,21 +212,12 @@ class UpdateController extends ChangeNotifier {
     }
     if (!_platform.isAndroid) {
       _phase = UpdatePhase.available;
-      _message =
-          'iOS updates are delivered through TestFlight or the App Store.';
+      _message = 'iOS updates are delivered through TestFlight or the App Store.';
       _error = null;
       notifyListeners();
       return;
     }
-    if (_wifiOnly) {
-      final wifi = await _platform.isWifiConnected();
-      if (!wifi) {
-        _phase = UpdatePhase.error;
-        _error = 'Wi-Fi is required for downloads. Connect to Wi-Fi or turn off Wi-Fi only in Settings.';
-        notifyListeners();
-        return;
-      }
-    }
+
     final release = _release;
     if (release == null) return;
     final apk = release.apkAsset;
@@ -230,15 +235,27 @@ class UpdateController extends ChangeNotifier {
       return;
     }
 
+    // Reuse a previously verified APK for this same release (no re-download).
+    if (hasVerifiedDownload) {
+      await installVerifiedDownload();
+      return;
+    }
+
+    if (_wifiOnly) {
+      final wifi = await _platform.isWifiConnected();
+      if (!wifi) {
+        _phase = UpdatePhase.error;
+        _error = 'Wi-Fi is required for downloads. Connect to Wi-Fi or turn off Wi-Fi only in Settings.';
+        notifyListeners();
+        return;
+      }
+    }
+
     final temp = await _tempDirectory();
     final dir = Directory('${temp.path}${Platform.pathSeparator}updates');
     await dir.create(recursive: true);
-    final safeVersion = release.version.replaceAll(
-      RegExp(r'[^0-9A-Za-z._-]'),
-      '_',
-    );
-    final apkPath =
-        '${dir.path}${Platform.pathSeparator}Sonelix-$safeVersion.apk';
+    final safeVersion = release.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    final apkPath = '${dir.path}${Platform.pathSeparator}Sonelix-$safeVersion.apk';
     final sumsPath = '${dir.path}${Platform.pathSeparator}SHA256SUMS.txt';
     await _deleteQuietly(File(apkPath));
     await _deleteQuietly(File(sumsPath));
@@ -267,7 +284,7 @@ class UpdateController extends ChangeNotifier {
       if (_cancelToken?.isCancelled == true) throw const UpdateCancelled();
 
       _phase = UpdatePhase.verifying;
-      _message = 'Verifying checksum and signing identity...';
+      _message = 'Verifying SHA-256, package, version and signing certificate...';
       notifyListeners();
 
       final expected = UpdateService.parseSha256SumFile(
@@ -305,30 +322,8 @@ class UpdateController extends ChangeNotifier {
         );
       }
 
-      _phase = UpdatePhase.installing;
-      _message = 'Opening the Android installer...';
-      notifyListeners();
-      final install = await _platform.installApk(apkPath);
-      if (install.needsPermission) {
-        _phase = UpdatePhase.available;
-        _message =
-            'Allow Sonelix to install unknown apps, then tap Install again.';
-        _error = null;
-        notifyListeners();
-        return;
-      }
-      if (!install.opened) {
-        throw UpdateDownloadException(
-          install.error?.isNotEmpty == true
-              ? install.error!
-              : 'Could not open the Android installer.',
-          retryable: false,
-        );
-      }
-      _phase = UpdatePhase.installing;
-      _message = 'Installer opened. Confirm the update to keep your data.';
-      _error = null;
-      notifyListeners();
+      await _saveVerifiedDownload(apkPath, release.version, expected);
+      await installVerifiedDownload();
     } on UpdateCancelled {
       _phase = UpdatePhase.available;
       _message = 'Download cancelled.';
@@ -350,6 +345,73 @@ class UpdateController extends ChangeNotifier {
     } finally {
       _cancelToken = null;
     }
+  }
+
+  Future<void> installVerifiedDownload() async {
+    await initialize();
+    final release = _release;
+    if (release == null || !hasVerifiedDownload) {
+      _phase = UpdatePhase.error;
+      _error = 'No verified update is ready to install. Download it first.';
+      _message = null;
+      notifyListeners();
+      return;
+    }
+    final apkPath = _verifiedApkPath!;
+    _phase = UpdatePhase.installing;
+    _message = 'Opening the Android installer...';
+    _error = null;
+    notifyListeners();
+    final install = await _platform.installApk(apkPath);
+    if (install.needsPermission) {
+      _phase = UpdatePhase.available;
+      _message = 'Allow Sonelix to install updates, then tap "Install downloaded update". The downloaded APK is verified and ready.';
+      _error = null;
+      notifyListeners();
+      return;
+    }
+    if (!install.opened) {
+      _phase = UpdatePhase.error;
+      _error = install.error?.isNotEmpty == true
+          ? install.error!
+          : 'Could not open the Android installer.';
+      _message = null;
+      notifyListeners();
+      return;
+    }
+    _phase = UpdatePhase.installing;
+    _message = 'Installer opened. Confirm the update in Android. Your data stays on device.';
+    _error = null;
+    notifyListeners();
+  }
+
+  /// Re-read installed app version after returning from installer/settings.
+  Future<void> syncInstalledVersion() async {
+    await initialize();
+    if (!_platform.isAndroid) return;
+    try {
+      final info = await _platform.appInfo();
+      final oldCode = _appInfo?.versionCode ?? kSonelixVersionCode;
+      _appInfo = info;
+      if (info.versionCode > oldCode) {
+        _verifiedApkPath = null;
+        _verifiedApkVersion = null;
+        _verifiedApkSha256 = null;
+        await _clearVerifiedDownloadPrefs();
+        _phase = UpdatePhase.upToDate;
+        _message = 'Update installed successfully (version ${info.versionName}+${info.versionCode}).';
+        _error = null;
+        _release = null;
+        notifyListeners();
+      } else if (_verifiedApkPath != null && hasVerifiedDownload && _release != null && updateAvailable) {
+        // Keep ready-to-install state visible.
+        if (_phase != UpdatePhase.downloading && _phase != UpdatePhase.verifying) {
+          _phase = UpdatePhase.available;
+          _message = _message ?? 'Verified update is ready to install.';
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
   }
 
   void cancelDownload() {
@@ -407,6 +469,27 @@ class UpdateController extends ChangeNotifier {
         kUpdateLastCheckKey,
         _lastCheck!.millisecondsSinceEpoch,
       );
+    } catch (_) {}
+  }
+
+  Future<void> _saveVerifiedDownload(String path, String version, String sha256) async {
+    _verifiedApkPath = path;
+    _verifiedApkVersion = version;
+    _verifiedApkSha256 = sha256;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('update_verified_apk_path', path);
+      await prefs.setString('update_verified_apk_version', version);
+      await prefs.setString('update_verified_apk_sha256', sha256);
+    } catch (_) {}
+  }
+
+  Future<void> _clearVerifiedDownloadPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('update_verified_apk_path');
+      await prefs.remove('update_verified_apk_version');
+      await prefs.remove('update_verified_apk_sha256');
     } catch (_) {}
   }
 

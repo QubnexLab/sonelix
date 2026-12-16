@@ -1,4 +1,4 @@
-name: ytm_mobile
+﻿name: ytm_mobile
 description: "Sonelix by QubnexLab. An independent GPL-3.0 mobile fork of ytm-rs."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.7+11
+version: 1.1.8+12
 
 environment:
   sdk: ^3.14.2
@@ -108,3 +108,4 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+

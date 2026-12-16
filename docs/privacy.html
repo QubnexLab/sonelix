@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sonelix - Privacy Policy</title>
+  <meta name="description" content="Sonelix Privacy Policy - How we handle your data, account connections, and synchronization">
+  <link rel="icon" href="assets/brand/sonelix-icon-120.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Navigation -->
+  <nav class="navbar">
+    <div class="logo">
+      <img src="assets/brand/sonelix-icon-120.png" alt="Sonelix Logo" height="48">
+      <span>Sonelix</span>
+    </div>
+    <ul class="nav-links">
+      <li><a href="index.html">Home</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="terms.html">Terms</a></li>
+      <li><a href="https://github.com/QubnexLab/sonelix" target="_blank">GitHub</a></li>
+    </ul>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="privacy-container">
+
+    <section class="policy-section">
+      <h1>Sonelix Privacy Policy</h1>
+      <p class="last-updated">Last updated: December 2026</p>
+    </section>
+
+    <section class="policy-section">
+      <h2>Information We Collect</h2>
+      <p>Sonelix is a GPL-3.0 open-source music application. We follow the privacy-by-design principle and collect only the data necessary for the application to function.</p>
+
+      <h3>Account Connection Data</h3>
+      <ul>
+        <li><strong>Spotify:</strong> When you connect your Spotify account, we securely store your access token, refresh token, display name, and avatar URL in Android Keystore (Android) or iOS Keychain (iOS). We do NOT store your Spotify password.</li>
+        <li><strong>Google/YouTube Music:</strong> When you connect your Google account, we store your display name and profile photo URL. We use Google Sign-In with read-only YouTube permissions (youtube.readonly scope).</li>
+        <li><strong>Guest Mode:</strong> No personal data is collected when using guest mode.</li>
+      </ul>
+
+      <h3>Synchronization Data</h3>
+      <ul>
+        <li>When you connect a music account, we synchronize permitted library data including playlist names, track titles, artist names, album art, and provider identifiers.</li>
+        <li>Synchronization occurs on app startup, when returning to the foreground, on manual refresh, and when connectivity returns.</li>
+        <li>Sync intervals are user-selectable: 15 min, 30 min, 1 hour, 6 hours, daily, or manual.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section">
+      <h2>Information We Do NOT Collect</h2>
+      <ul>
+        <li>We do NOT collect your Spotify password or Google password.</li>
+        <li>We do NOT store your authorization codes or access logs beyond what is necessary for token refresh.</li>
+        <li>We do NOT track your listening history beyond what is required for synchronized playlist data.</li>
+        <li>We do NOT collect device IMEI, MAC addresses, or other device identifiers.</li>
+        <li>We do NOT track your location or geographic position.</li>
+        <li>We do NOT display or play protected/DRM-restricted music.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section">
+      <h2>How We Store Your Data</h2>
+      <p>All account tokens and synchronization data are stored locally on your device:</p>
+      <ul>
+        <li><strong>Android:</strong> Android Keystore system via FlutterSecureStorage</li>
+        <li><strong>iOS:</strong> iOS Keychain via FlutterSecureStorage</li>
+        <li>All data remains on your device and is never uploaded to our servers.</li>
+        <li>When you disconnect an account, all associated tokens and data are permanently deleted from secure storage.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section">
+      <h2>Third-Party Services</h2>
+      <p>Sonelix integrates with the following third-party services, each with their own privacy policies:</p>
+      <ul>
+        <li><strong>Spotify:</strong> <a href="https://www.spotify.com/privacy/" target="_blank">spotify.com/privacy</a></li>
+        <li><strong>Google/YouTube:</strong> <a href="https://policies.google.com/privacy" target="_blank">policies.google.com/privacy</a></li>
+      </ul>
+      <p>We recommend reviewing their privacy policies for complete information.</p>
+    </section>
+
+    <section class="policy-section">
+      <h2>Your Rights</h2>
+      <ul>
+        <li>You can revoke account access at any time via the app's Settings > Music Accounts.</li>
+        <li>Disconnecting an account permanently deletes its tokens and associated data from secure storage.</li>
+        <li>You can use the app entirely in guest mode without connecting any accounts.</li>
+        <li>Contact us at <a href="mailto:privacy@qubnexlab.com">privacy@qubnexlab.com</a> for data-related inquiries.</li>
+      </ul>
+    </section>
+
+    <footer class="privacy-footer">
+      <p>Sonelix by QubnexLab | GPL-3.0 License | <a href="index.html">Back to Home</a></p>
+    </footer>
+
+  </main>
+
+</body>
+</html>

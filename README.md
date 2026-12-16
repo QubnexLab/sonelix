@@ -33,11 +33,29 @@ Sonelix runs as a guest. It browses the public YouTube Music catalog without a G
 
 ## Screenshots
 
-| Home | Library |
+| Home | Library | Explore |
+| :---: | :---: | :---: |
+| <img src="docs/readme/sonelix/after-home.png" alt="Home with recently played shelves, mood chips and mini player" width="300"> | <img src="docs/readme/sonelix/after-library.png" alt="Local audio library with tabs, stat cards and track rows" width="300"> | <img src="docs/readme/sonelix/after-explore.png" alt="Explore mood shelves with section headers" width="300"> |
+
+| History | Favorites | Playlists |
+| :---: | :---: | :---: |
+| <img src="docs/readme/sonelix/after-history.png" alt="Listening history with filters and stats" width="300"> | <img src="docs/readme/sonelix/after-favorites.png" alt="Favorites list with swipe-to-remove" width="300"> | <img src="docs/readme/sonelix/after-playlists.png" alt="Playlists grid with artwork cards" width="300"> |
+
+| Insights | Collection |
 | :---: | :---: |
-| <img src="docs/readme/sonelix/home.png" alt="Home with recently played shelves" width="300"> | <img src="docs/readme/sonelix/library.png" alt="Local audio library" width="300"> |
-| **History** | **Favorites** |
-| <img src="docs/readme/sonelix/history.png" alt="Listening history with filters and stats" width="300"> | <img src="docs/readme/sonelix/favorites.png" alt="Favorites list" width="300"> |
+| <img src="docs/readme/sonelix/after-insights.png" alt="Insights statistics and listening charts" width="300"> | <img src="docs/readme/sonelix/after-collection.png" alt="Collection screen with artist/album/song pages" width="300"> |
+
+| **Sonelix Signature** | **Immersive Artwork** | **Minimal** |
+| :---: | :---: | :---: |
+| <img src="docs/readme/sonelix/after-nowplaying-signature.png" alt="Now Playing: Sonelix Signature layout with adaptive wash and Hero artwork" width="300"> | <img src="docs/readme/sonelix/after-nowplaying-immersive.png" alt="Now Playing: Immersive Artwork layout with full-bleed blurred art and tonal scrim" width="300"> | <img src="docs/readme/sonelix/after-nowplaying-minimal.png" alt="Now Playing: Minimal layout, typography-first, tiny cover" width="300"> |
+
+| **Material Expressive** | **Compact Classic** |
+| :---: | :---: |
+| <img src="docs/readme/sonelix/after-nowplaying-material.png" alt="Now Playing: Material Expressive layout with tonal blobs and pill progress" width="300"> | <img src="docs/readme/sonelix/after-nowplaying-compact.png" alt="Now Playing: Compact Classic layout, dense row and slim progress" width="300"> |
+
+| **Theme Preview: Light** | **Theme Preview: Dark** | **Theme Preview: AMOLED** |
+| :---: | :---: | :---: |
+| <img src="docs/readme/sonelix/theme_previews_light.png" alt="13-theme palette grid, light mode" width="300"> | <img src="docs/readme/sonelix/theme_previews_dark.png" alt="13-theme palette grid, dark mode" width="300"> | <img src="docs/readme/sonelix/component_gallery_amoled_hc.png" alt="AMOLED + High Contrast theme variants" width="300"> |
 
 ## Features
 
@@ -52,6 +70,7 @@ Sonelix runs as a guest. It browses the public YouTube Music catalog without a G
 - Background audio with a media notification, lock screen and Bluetooth controls
 - Queue management with play-next, reorder, remove, clear and jump
 - Seek, shuffle, repeat, playback speed and a sleep timer with fade-out
+- 5 selectable Now Playing layouts: Sonelix Signature, Immersive Artwork, Minimal, Material Expressive, Compact Classic
 - Android equalizer bands, presets and loudness enhancement
 - Local audio files through the system document picker, no account needed
 
@@ -59,7 +78,8 @@ Sonelix runs as a guest. It browses the public YouTube Music catalog without a G
 
 - Listening history with search, date filters, stats and JSON export/restore
 - Favorites and Recently played
-- Six light/dark palettes, the Studio player and a tablet navigation rail
+- 13 theme palettes: Light, Dark, AMOLED, High Contrast, Custom Accent, Translucency, Reduced Motion, and 6 legacy palettes
+- Player layout persistence across app restart
 
 **Update**
 
@@ -82,10 +102,10 @@ See [docs/install.md](docs/install.md) for step-by-step instructions, checksum c
 
 | | |
 | --- | --- |
-| **Android** | 1.1.7 is the first public build and is published as a pre-release while physical-device update qualification finishes. |
-| **iOS** | The Flutter project, Rust FFI build and a manual macOS workflow are in the repository. No signed IPA or TestFlight build is distributed yet. |
+| **Android** | Sonelix 1.2.0 is published as a pre-release on GitHub Packages. Build `1.2.0+13` with 13 theme palettes, 5 Now Playing layouts, and all redesigned screens. Signing certificate SHA-256: `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`. |
+| **iOS** | The Flutter project, Rust FFI build and a manual macOS CI workflow are in the repository. No signed IPA or TestFlight build is distributed yet. iOS compilation requires macOS runner with Apple signing credentials. |
 | **Accounts** | Guest only. Google sign-in, account playlists, uploads and personalized recommendations are not part of this release. |
-| **Quality gates** | Flutter analyzer and tests pass; APKs are built locally, signature-checked and checksummed. See [docs/ci.md](docs/ci.md). |
+| **Quality gates** | `flutter analyze --no-pub`: 0 issues. `flutter test --no-pub --concurrency=1 --exclude-tags golden`: 169/169 passed. Golden tests (9) pass individually. See [docs/ci.md](docs/ci.md). |
 
 ### Not in this release
 

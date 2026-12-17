@@ -1,7 +1,11 @@
+import 'dart:async' show unawaited;
+
+import 'package:flutter/material.dart' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../audio/audio_handler.dart';
+import '../../data/auth_service.dart' show AuthService;
 import '../../data/listening_history.dart';
 import '../../data/models.dart' as m;
 import '../../data/playlists_store.dart';
@@ -22,6 +26,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(AuthService.instance.initialize());
     _load();
   }
 
@@ -124,9 +129,16 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
           ),
         ],
       ),
-      body: _loading
+      body: ui.AnimatedBuilder(
+        animation: AuthService.instance,
+        builder: (context, _) {
+          final auth = AuthService.instance;
+          final connected = auth.googleConnected;
+          final remote = auth.youtubePlaylists;
+          final offset = connected ? remote.length + 1 : 0;
+          return _loading
           ? const SoneliLoadingState(label: 'Loading playlists…')
-          : _items.isEmpty
+          : !connected && _items.isEmpty
               ? SoneliEmptyState(
                   icon: Icons.queue_music_rounded,
                   title: 'No playlists yet',
@@ -142,10 +154,52 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                     SpacingTokens.lg,
                     SpacingTokens.xxl,
                   ),
-                  itemCount: _items.length,
+                  itemCount: offset + _items.length,
                   separatorBuilder: (_, _) => const SizedBox(height: SpacingTokens.sm),
                   itemBuilder: (context, index) {
-                    final pl = _items[index];
+                    if (connected && index == 0) {
+                      return ui.ListTile(
+                        title: const Text('YouTube playlists'),
+                        subtitle: Text(auth.syncingGoogle
+                            ? 'Syncing…'
+                            : auth.googleSyncError != null
+                                ? 'Sync failed. Check Connected accounts.'
+                                : remote.isEmpty
+                                    ? 'No playlists synced yet'
+                                    : 'Read-only · ${remote.length} playlists'),
+                        trailing: IconButton(
+                          tooltip: 'Sync YouTube playlists',
+                          icon: const Icon(ui.Icons.refresh),
+                          onPressed: auth.syncingGoogle
+                              ? null
+                              : () async {
+                                  await auth.syncYouTubePlaylists(rethrowErrors: false);
+                                },
+                        ),
+                      );
+                    }
+                    if (index < offset) {
+                      final playlist = remote[index - 1];
+                      final tracks = auth.youtubeItemsFor(playlist.id);
+                      return ui.ExpansionTile(
+                        key: ui.ValueKey(playlist.id),
+                        title: Text(playlist.title),
+                        subtitle: Text('YouTube · ${playlist.itemCount} items'),
+                        children: [
+                          if (tracks.isEmpty)
+                            ui.ListTile(title: Text(playlist.itemCount == 0
+                                ? 'This playlist is empty'
+                                : 'Items have not been synced for this playlist.')),
+                          for (final track in tracks)
+                            ui.ListTile(
+                              title: Text(track.title),
+                              subtitle: track.channelTitle == null
+                                  ? null : Text(track.channelTitle!),
+                            ),
+                        ],
+                      );
+                    }
+                    final pl = _items[index - offset];
                     return Material(
                       color: scheme.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(RadiusTokens.xl),
@@ -227,7 +281,9 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                       ),
                     );
                   },
-                ),
+                );
+        },
+      ),
     );
   }
 }

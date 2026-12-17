@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/auth_controller.dart';
 import '../../data/auth_service.dart';
+import '../library/playlists_screen.dart';
 import 'dashboard/connected_accounts_dashboard.dart';
 
 /// Shows connected providers and lets the listener connect or disconnect them.
@@ -66,7 +67,7 @@ class _AccountScreenState extends State<AccountScreen> {
             children: <Widget>[
               Text(
                 'Sonelix — ${isDark ? 'Dark' : 'Light'} Mode — '
-                '${account != null ? 'Connected Account' : 'Guest Mode'}',
+                '${account != null || auth.googleConnected || auth.spotifyConnected ? 'Connected Account' : 'Guest Mode'}',
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: 6),
@@ -104,6 +105,14 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
               ],
               const SizedBox(height: 12),
+              if (auth.googleConnected)
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const PlaylistsScreen()),
+                  ),
+                  icon: const Icon(Icons.queue_music_rounded),
+                  label: const Text('View YouTube playlists'),
+                ),
               const ConnectedAccountsDashboard(),
               const SizedBox(height: 16),
               Text(
@@ -118,11 +127,15 @@ class _AccountScreenState extends State<AccountScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: ElevatedButton.icon(
-                onPressed: AuthController.instance.busy
+                onPressed: auth.googleConnected || auth.spotifyConnected
+                    ? () => Navigator.of(context).maybePop()
+                    : AuthController.instance.busy
                     ? null
                     : _continueAsGuest,
-                icon: const Icon(Icons.person_off),
-                label: const Text('Continue as Guest'),
+                icon: Icon(auth.googleConnected || auth.spotifyConnected
+                    ? Icons.check : Icons.person_off),
+                label: Text(auth.googleConnected || auth.spotifyConnected
+                    ? 'Done' : 'Continue as Guest'),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),

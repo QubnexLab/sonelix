@@ -544,7 +544,6 @@ Future<void> authServiceGoogle({
       'profile',
       'email',
       'https://www.googleapis.com/auth/youtube.readonly',
-      'https://www.googleapis.com/auth/youtube.force-ssl',
     ],
   );
 

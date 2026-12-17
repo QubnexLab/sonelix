@@ -15,6 +15,7 @@ import 'theme/theme_barrel.dart';
 import 'shell/shell_barrel.dart';
 import 'shell/destination_stack.dart';
 import 'data/data_barrel.dart';
+import 'data/auth_service.dart';
 import 'audio/audio_handler.dart';
 import 'features/home/home_barrel.dart';
 import 'features/explore/explore_screen.dart';
@@ -109,6 +110,10 @@ class _YtmAppState extends State<YtmApp> {
     );
     if (result is Err) throw StateError('Engine initialization failed');
     await AuthController.instance.initialize();
+    // Restore connected Spotify / Google sessions without blocking startup;
+    // a connected Google account starts its read-only YouTube sync in the
+    // background.
+    unawaited(AuthService.instance.initialize());
   }
 
   @override

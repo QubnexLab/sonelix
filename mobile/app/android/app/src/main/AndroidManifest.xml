@@ -39,6 +39,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- OAuth callbacks from the system browser (Spotify PKCE):
+                 sonelix://oauth/spotify?code=...&state=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="sonelix" android:host="oauth"/>
+            </intent-filter>
         </activity>
 
         <!-- Serves the downloaded update APK to Android's installer without

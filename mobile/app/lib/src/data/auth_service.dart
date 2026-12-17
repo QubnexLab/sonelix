@@ -1,491 +1,1647 @@
-/// Authentication service implementing real OAuth 2.0 PKCE flows.
+/// OAuth 2.0 authentication and read-only playlist sync for Sonelix.
 ///
-/// Supports:
-/// - Spotify OAuth 2.0 with PKCE (app-level client configuration)
-/// - Google OAuth 2.0 with read-only YouTube permissions
-/// - Secure token storage via FlutterSecureStorage (Android Keystore / iOS Keychain)
-/// - Session restoration and token refresh
-/// - Account switching and disconnect/revocation
+/// Supported providers:
+/// - Spotify Authorization Code flow with PKCE. The consent page opens in the
+///   system browser and returns to `sonelix://oauth/spotify`. Tokens are
+///   refreshed with the refresh token issued to this public client.
+/// - Google Sign-In with the Web application client ID and the read-only
+///   YouTube Data API scope. YouTube requests are GET-only playlist/playlistItem
+///   reads and follow `nextPageToken` until the provider stops returning one.
 ///
-/// Users configure nothing at runtime. All OAuth client IDs, redirect URLs,
-/// and developer project settings are configured at the Sonelix project owner level.
+/// Client IDs are public identifiers configured by the project owner. No OAuth
+/// client secret is stored in or used by the app.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:provider/provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
-import '../models.dart';
-import '../auth_controller.dart';
+import 'oauth_links.dart';
+
+/// Google OAuth Web application client ID for the Sonelix project.
+///
+/// This is the public "Web client" ID from the owner's Google Cloud project;
+/// it is passed to `GoogleSignIn.serverClientId` so Android/iOS receive an
+/// access token the YouTube Data API accepts. The matching client secret is
+/// owner-only and is never embedded in the app.
+const String kGoogleWebClientId =
+    '345171866611-9nvg6gd9g18ohaorlp4qnrnplmf2or7t.apps.googleusercontent.com';
+
+/// Deep link registered for the Spotify callback in AndroidManifest.xml and
+/// Info.plist. It must also be listed in the Spotify Developer Dashboard.
+const String kSpotifyRedirectUri = 'sonelix://oauth/spotify';
+
+/// Build-time Spotify client ID. Set with
+/// `--dart-define=SONELIX_SPOTIFY_CLIENT_ID=<client id>`; never commit one.
+const String kSpotifyClientId = String.fromEnvironment(
+  'SONELIX_SPOTIFY_CLIENT_ID',
+  defaultValue: '',
+);
+
+/// Read-only Spotify scopes used for playlist sync.
+const List<String> kSpotifyScopes = <String>[
+  'playlist-read-private',
+  'playlist-read-collaborative',
+  'user-library-read',
+  'user-top-read',
+  'user-read-private',
+];
+
+/// Read-only Google scopes. `youtube.force-ssl` is deliberately absent.
+const List<String> kGoogleScopes = <String>[
+  'email',
+  'profile',
+  'https://www.googleapis.com/auth/youtube.readonly',
+];
+
+/// Keys used in secure storage.
+abstract final class AuthKeys {
+  static const String spotifyAccessToken = 'spotify_access_token';
+  static const String spotifyRefreshToken = 'spotify_refresh_token';
+  static const String spotifyTokenExpiry = 'spotify_token_expiry';
+  static const String spotifyDisplayName = 'spotify_display_name';
+  static const String spotifyAvatarUrl = 'spotify_avatar_url';
+  static const String spotifyUserId = 'spotify_user_id';
+  static const String spotifyScopes = 'spotify_scopes';
+  static const String spotifyLastSync = 'spotify_last_sync';
+  static const String spotifyPlaylistCount = 'spotify_playlist_count';
+  static const String spotifyTrackCount = 'spotify_track_count';
+
+  static const String googleAccessToken = 'google_access_token';
+  static const String googleIdToken = 'google_id_token';
+  static const String googleProfileName = 'google_profile_name';
+  static const String googleProfilePhoto = 'google_profile_photo';
+  static const String googleEmail = 'google_email';
+  static const String googleTokenExpiry = 'google_token_expiry';
+  static const String googleLastSync = 'google_last_sync';
+  static const String googlePlaylistCount = 'google_playlist_count';
+  static const String googleTrackCount = 'google_track_count';
+  static const String googlePlaylistsJson = 'google_playlists_json';
+}
+
+/// Error surfaced to the UI with a user-safe message.
+class AuthException implements Exception {
+  const AuthException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
+/// Thrown when the user dismisses the provider's consent UI.
+class AuthCancelledException extends AuthException {
+  const AuthCancelledException() : super('Sign-in was cancelled.', code: 'cancelled');
+}
 
 // ---------------------------------------------------------------------------
-// Spotify OAuth 2.0 with PKCE
+// Storage
 
-/// Generates a PKCE code verifier and challenge.
-///
-/// The verifier is a random string (43-128 characters, URL-safe base64).
-/// The challenge is the SHA-256 hash of the verifier, base64-url encoded.
-Map<String, String> _generatePkceCodes() {
-  // Generate verifier: random base64url string (43-128 chars, URL-safe)
-  final randomBytes = List<int>.generate(32, (_) => Random().nextInt(256));
-  final verifier = base64Url.encode(randomBytes).replaceAll(RegExp(r'=+$'), '');
+/// Small key/value abstraction so flows can be tested without platform plugins.
+abstract class KeyValueStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
 
-  // Compute challenge: base64url(SHA-256 of verifier)
-  // sha256.convert() returns a hex string; convert to bytes then base64url encode
-  final hexString = sha256.convert(utf8.encode(verifier)).toString();
-  final byteCount = hexString.length ~/ 2;
-  final bytes = List<int>.generate(byteCount, (i) {
-    final pair = hexString.substring(i * 2, i * 2 + 2);
-    return int.parse(pair, radix: 16);
+/// Secure storage backed by Android Keystore / iOS Keychain.
+class SecureKeyValueStore implements KeyValueStore {
+  SecureKeyValueStore([FlutterSecureStorage? storage])
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(),
+            iOptions: IOSOptions(
+              accessibility: KeychainAccessibility.first_unlock_this_device,
+            ),
+          );
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
+// ---------------------------------------------------------------------------
+// PKCE helpers
+
+/// Base64url encoding without `=` padding, as RFC 7636 requires.
+String base64UrlNoPadding(List<int> bytes) =>
+    base64Url.encode(bytes).replaceAll('=', '');
+
+/// The per-authorization PKCE secret, its S256 challenge, and CSRF state.
+class PkceCodes {
+  const PkceCodes({
+    required this.verifier,
+    required this.challenge,
+    required this.state,
   });
-  final challenge = base64Url.encode(bytes);
 
-  return {'verifier': verifier, 'challenge': challenge};
+  final String verifier;
+  final String challenge;
+  final String state;
 }
 
-/// Launches the Spotify authorization page and handles the redirect callback.
-/// Returns the authorization code, or throws on failure.
-Future<String?> _launchSpotifyAuth({required String clientId, required String redirectUri}) async {
-  final pkce = _generatePkceCodes();
-  final verifier = pkce['verifier']!;
-  final challenge = pkce['challenge']!;
-
-  // Build the authorization URL
-  final authUrl = Uri.https(
-    'accounts.spotify.com',
-    '/authorize',
-    {
-      'response_type': 'code',
-      'client_id': clientId,
-      'scope': 'playlist-read-private playlist-read-collaborative user-library-read user-top-read',
-      'redirect_uri': redirectUri,
-      'state': 'random_state_string', // Should be cryptographically random
-      'code_challenge': challenge,
-      'code_challenge_method': 'S256',
-    },
+/// Generates a 512-bit verifier, its SHA-256 challenge, and a 256-bit state.
+PkceCodes generatePkceCodes({Random? random}) {
+  final rng = random ?? Random.secure();
+  final verifier = base64UrlNoPadding(
+    List<int>.generate(64, (_) => rng.nextInt(256)),
   );
-
-  // Launch the InAppWebView to handle the authorization
-  final webViewController = InAppWebViewController()
-    ..addJavaScriptHandler(handlerName: 'captureAuthCode', handler: (args) {
-      // This will be called from the page when the auth code is captured
-      return null;
-    });
-
-  // For a full implementation, we'd use a redirect URI handler
-  // But since we're using app-level config, we'll show the user the URL
-  // and have them complete auth, then exchange the code
-
-  return null; // Placeholder - full redirect URI handling needed
+  final challenge = base64UrlNoPadding(
+    sha256.convert(ascii.encode(verifier)).bytes,
+  );
+  final state = base64UrlNoPadding(
+    List<int>.generate(32, (_) => rng.nextInt(256)),
+  );
+  return PkceCodes(verifier: verifier, challenge: challenge, state: state);
 }
 
-/// Performs the full Spotify OAuth 2.0 PKCE flow.
-/// 1. Generates PKCE verifier/challenge
-/// 2. Authorizes at Spotify
-/// 3. Exchanges authorization code for tokens
-/// 4. Securely stores tokens
-Future<void> authenticateSpotify({
+/// Compares two strings without short-circuiting on the first differing byte.
+bool constantTimeEquals(String a, String b) {
+  if (a.length != b.length) return false;
+  var difference = 0;
+  for (var i = 0; i < a.length; i++) {
+    difference |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+  }
+  return difference == 0;
+}
+
+/// Builds the Spotify authorization URL for the PKCE flow.
+Uri buildSpotifyAuthorizeUri({
   required String clientId,
   required String redirectUri,
-  required FlutterSecureStorage storage,
-}) async {
-  try {
-    // Step 1: Generate PKCE codes
-    final pkce = _generatePkceCodes();
-    final verifier = pkce['verifier']!;
-    final challenge = pkce['challenge']!;
-
-    // Step 2: Launch authorization URL
-    // In a full implementation, this would use a redirect URI scheme
-    // and capture the authorization code from the redirect
-    final authUrl = Uri.https(
-      'accounts.spotify.com',
-      '/authorize',
-      {
-        'response_type': 'code',
-        'client_id': clientId,
-        'scope': 'playlist-read-private playlist-read-collaborative user-library-read user-top-read',
-        'redirect_uri': redirectUri,
-        'state': DateTime.now().millisecondsSinceEpoch.toString(),
-        'code_challenge': challenge,
-        'code_challenge_method': 'S256',
-      },
-    );
-
-    // For now, show the auth URL and instruct the user
-    // In a complete implementation, use url_handler or in_app_webview
-    // to capture the redirect and extract the code
-    debugPrint('Spotify auth URL: $authUrl');
-
-    // Step 3: Exchange authorization code for tokens (would happen after user auth)
-    // final tokenResponse = await http.post(
-    //   'https://accounts.spotify.com/api/token',
-    //   headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-    //   body: {
-    //     'grant_type': 'authorization_code',
-    //     'code': authorizationCode,
-    //     'redirect_uri': redirectUri,
-    //     'client_id': clientId,
-    //     'code_verifier': verifier,
-    //   },
-    // );
-
-    // Step 4: Store tokens securely
-    // await storage.write(key: 'spotify_access_token', value: tokenResponse.accessToken);
-    // await storage.write(key: 'spotify_refresh_token', value: tokenResponse.refreshToken);
-    // await storage.write(key: 'spotify_token_expiry', value: tokenResponse.expiresIn);
-
-    // TODO: Complete the redirect URI handler and token exchange
-    // This requires platform-specific configuration (Android intent filters, iOS LSUrl schemes)
-  } catch (e) {
-    debugPrint('Spotify authentication error: $e');
-    rethrow;
-  }
+  required PkceCodes pkce,
+  List<String> scopes = kSpotifyScopes,
+}) {
+  return Uri.https('accounts.spotify.com', '/authorize', <String, String>{
+    'response_type': 'code',
+    'client_id': clientId,
+    'scope': scopes.join(' '),
+    'redirect_uri': redirectUri,
+    'state': pkce.state,
+    'code_challenge': pkce.challenge,
+    'code_challenge_method': 'S256',
+  });
 }
 
 // ---------------------------------------------------------------------------
-// Google OAuth 2.0 with read-only YouTube permissions
+// Token endpoint
 
-/// Launches the Google Sign-In flow for basic profile and YouTube Data API access.
-Future<void> authenticateGoogle({
-  required FlutterSecureStorage storage,
-}) async {
-  try {
-    // Initialize Google Sign-In
-    // serverClientId: Web OAuth client ID from Google Cloud Console
-    // for cross-platform token verification (optional but recommended)
-    final googleSignIn = GoogleSignIn(
-      serverClientId: '345171866611-v3d6mg2tu1n5lidktt3q5jpk7a0m77vv.apps.googleusercontent.com',
-      scopes: [
-        'profile',
-        'email',
-        'https://www.googleapis.com/auth/youtube.readonly',
-      ],
-      // Optional: specify hosted domain, etc.
-    );
-
-    // Try silent sign-in first
-    try {
-      await googleSignIn.signInSilently();
-    } catch (_) {
-      // User not signed in silently, do interactive sign-in
-      final account = await googleSignIn.signIn();
-      if (account != null) {
-        // Store basic profile information
-        await storage.write(key: 'google_profile_name', value: account.displayName);
-        await storage.write(key: 'google_profile_photo', value: account.photoUrl);
-
-        // The YouTube Data API can now be accessed with the auth token
-        final authToken = account.authentication.accessToken;
-
-        // Store the token for API calls
-        await storage.write(key: 'google_access_token', value: authToken);
-      }
-    } catch (e) {
-      debugPrint('Google authentication error: $e');
-      rethrow;
-    }
-  } catch (e) {
-    debugPrint('Google auth exception: $e');
-    rethrow;
-  }
-}
-
-/// Checks if a Google account is currently connected.
-/// Returns the account name if connected, null otherwise.
-String? googleIsConnected(FlutterSecureStorage storage) {
-  final name = storage.read(key: 'google_profile_name');
-  return name != null && name.isNotEmpty ? name : null;
-}
-
-/// Revokes a Google account and clears stored tokens.
-Future<void> googleRevoke(FlutterSecureStorage storage) async {
-  // Clear all Google-related secure storage
-  await storage.delete(key: 'google_profile_name');
-  await storage.delete(key: 'google_profile_photo');
-  await storage.delete(key: 'google_access_token');
-  // Note: Google Sign-In SDK revocation would happen here
-}
-
-// ---------------------------------------------------------------------------
-// YouTube Data API
-
-/// Performs an authorized HTTP request to the YouTube Data API.
-/// The [accessToken] is obtained from the Google Sign-In flow.
-Future<http.Response> _youtubeRequest(FlutterSecureStorage storage, String method, String path, {Map<String, String>? queryParams}) async {
-  final accessToken = storage.read(key: 'google_access_token');
-  if (accessToken == null || accessToken.isEmpty) {
-    throw StateError('No Google access token available. Connect a Google account first.');
-  }
-
-  final uri = Uri.https('www.googleapis.com', path, queryParams);
-  final headers = {
-    'Authorization': 'Bearer $accessToken',
-    'Content-Type': 'application/json',
-  };
-
-  final http.Client client = http.Client();
-  try {
-    final response = await client.request(method, uri, headers: headers);
-    return response;
-  } catch (e) {
-    rethrow;
-  } finally {
-    client.close();
-  }
-}
-
-/// Retrieves the authenticated user's channel information.
-Future<Map<String, dynamic>?> getUserChannel(FlutterSecureStorage storage) async {
-  final response = await _youtubeRequest(storage, 'GET', '/youtube/v3/channels', queryParams: {
-    'part': 'snippet,contentDetails,statistics',
-    'mine': 'true',
+/// Tokens returned by Spotify's `/api/token` endpoint.
+class OAuthTokenResponse {
+  const OAuthTokenResponse({
+    required this.accessToken,
+    required this.expiresIn,
+    this.refreshToken,
+    this.scope,
   });
 
-  if (response.statusCode == 200) {
-    final json = jsonDecode(response.body);
-    final items = json['items'] as List?;
-    if (items != null && items.isNotEmpty) {
-      return items[0] as Map<String, dynamic>;
+  final String accessToken;
+  final String? refreshToken;
+  final int expiresIn;
+  final String? scope;
+}
+
+/// Exchanges an authorization code for tokens using PKCE (no client secret).
+Future<OAuthTokenResponse> exchangeSpotifyCode({
+  required http.Client client,
+  required String clientId,
+  required String code,
+  required String redirectUri,
+  required String codeVerifier,
+}) async {
+  final response = await client.post(
+    Uri.https('accounts.spotify.com', '/api/token'),
+    headers: const <String, String>{
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Accept': 'application/json',
+    },
+    body: <String, String>{
+      'grant_type': 'authorization_code',
+      'code': code,
+      'redirect_uri': redirectUri,
+      'client_id': clientId,
+      'code_verifier': codeVerifier,
+    },
+  );
+  return _parseSpotifyTokenResponse(response);
+}
+
+/// Refreshes a Spotify access token with the stored refresh token.
+Future<OAuthTokenResponse> refreshSpotifyAccessToken({
+  required http.Client client,
+  required String clientId,
+  required String refreshToken,
+}) async {
+  final response = await client.post(
+    Uri.https('accounts.spotify.com', '/api/token'),
+    headers: const <String, String>{
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Accept': 'application/json',
+    },
+    body: <String, String>{
+      'grant_type': 'refresh_token',
+      'refresh_token': refreshToken,
+      'client_id': clientId,
+    },
+  );
+  return _parseSpotifyTokenResponse(response);
+}
+
+OAuthTokenResponse _parseSpotifyTokenResponse(http.Response response) {
+  Map<String, dynamic>? json;
+  try {
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) json = decoded;
+  } on FormatException {
+    json = null;
+  }
+  if (response.statusCode != 200) {
+    final code = json?['error'] as String?;
+    final description = json?['error_description'] as String?;
+    final message = code == 'invalid_grant'
+        ? 'Spotify session expired. Connect your account again.'
+        : (description != null && description.isNotEmpty
+              ? 'Spotify: $description'
+              : 'Spotify token request failed (HTTP ${response.statusCode}).');
+    throw AuthException(message, code: code);
+  }
+  if (json == null) {
+    throw const AuthException('Spotify returned an unreadable token response.');
+  }
+  final accessToken = json['access_token'];
+  if (accessToken is! String || accessToken.isEmpty) {
+    throw const AuthException('Spotify did not return an access token.');
+  }
+  final rawExpires = json['expires_in'];
+  final expiresIn = rawExpires is num ? rawExpires.toInt() : 3600;
+  return OAuthTokenResponse(
+    accessToken: accessToken,
+    refreshToken: json['refresh_token'] as String?,
+    expiresIn: expiresIn <= 0 ? 3600 : expiresIn,
+    scope: json['scope'] as String?,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sessions and synced models
+
+/// Returns the `exp` claim of a JWT without verifying its signature.
+///
+/// Used only to schedule a client-side refresh; it is never treated as proof
+/// of identity.
+DateTime? parseJwtExpiry(String? jwt) {
+  if (jwt == null || jwt.isEmpty) return null;
+  final parts = jwt.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+    final decoded = jsonDecode(payload);
+    if (decoded is Map<String, dynamic>) {
+      final exp = decoded['exp'];
+      if (exp is num) {
+        return DateTime.fromMillisecondsSinceEpoch(
+          exp.toInt() * 1000,
+          isUtc: true,
+        );
+      }
     }
+  } catch (_) {
+    return null;
   }
   return null;
 }
 
-/// Retrieves the authenticated user's YouTube playlists.
-Future<List<Map<String, dynamic>?>> getUserPlaylists(FlutterSecureStorage storage, {int maxResults = 50}) async {
-  final response = await _youtubeRequest(storage, 'GET', '/youtube/v3/playlists', queryParams: {
-    'part': 'snippet',
-    'maxResults': maxResults.toString(),
-    'mine': 'true',
+class SpotifySession {
+  const SpotifySession({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAt,
+    this.displayName,
+    this.avatarUrl,
+    this.userId,
+    this.scopes = const <String>[],
   });
 
-  if (response.statusCode == 200) {
-    final json = jsonDecode(response.body);
-    final items = json['items'] as List?;
-    return items?.map((e) => e as Map<String, dynamic>).toList() ?? [];
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAt;
+  final String? displayName;
+  final String? avatarUrl;
+  final String? userId;
+  final List<String> scopes;
+
+  bool isExpiredAt(DateTime now, {Duration skew = const Duration(seconds: 60)}) {
+    return !now.add(skew).isBefore(expiresAt);
   }
-  return [];
+
+  SpotifySession copyWith({
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAt,
+    String? displayName,
+    String? avatarUrl,
+    String? userId,
+    List<String>? scopes,
+  }) {
+    return SpotifySession(
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      expiresAt: expiresAt ?? this.expiresAt,
+      displayName: displayName ?? this.displayName,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      userId: userId ?? this.userId,
+      scopes: scopes ?? this.scopes,
+    );
+  }
 }
 
-/// Retrieves items from a YouTube playlist.
-Future<List<Map<String, dynamic>?>> getPlaylistItems(FlutterSecureStorage storage, {required String playlistId, int maxResults = 50}) async {
-  final response = await _youtubeRequest(storage, 'GET', '/youtube/v3/playlistItems', queryParams: {
-    'part': 'snippet',
-    'maxResults': maxResults.toString(),
-    'playlistId': playlistId,
+class GoogleSession {
+  const GoogleSession({
+    required this.accessToken,
+    required this.expiresAt,
+    this.idToken,
+    this.displayName,
+    this.email,
+    this.photoUrl,
   });
 
-  if (response.statusCode == 200) {
-    final json = jsonDecode(response.body);
-    final items = json['items'] as List?;
-    return items?.map((e) => e as Map<String, dynamic>).toList() ?? [];
+  final String accessToken;
+  final String? idToken;
+  final DateTime expiresAt;
+  final String? displayName;
+  final String? email;
+  final String? photoUrl;
+
+  bool isExpiredAt(DateTime now, {Duration skew = const Duration(seconds: 60)}) {
+    return !now.add(skew).isBefore(expiresAt);
   }
-  return [];
 }
 
-/// Disconnects a Google account and clears YouTube synchronization data.
-Future<void> clearYouTubeSync(FlutterSecureStorage storage) async {
-  // Clear all Google-related secure storage
-  await storage.delete(key: 'google_profile_name');
-  await storage.delete(key: 'google_profile_photo');
-  await storage.delete(key: 'google_access_token');
+class SpotifyPlaylist {
+  const SpotifyPlaylist({
+    required this.id,
+    required this.name,
+    required this.trackCount,
+    this.imageUrl,
+    this.ownerName,
+  });
+
+  final String id;
+  final String name;
+  final int trackCount;
+  final String? imageUrl;
+  final String? ownerName;
+}
+
+class SpotifySyncSummary {
+  const SpotifySyncSummary({
+    required this.playlistCount,
+    required this.trackCount,
+    required this.syncedAt,
+  });
+
+  final int playlistCount;
+  final int trackCount;
+  final DateTime syncedAt;
+}
+
+class YouTubePlaylist {
+  const YouTubePlaylist({
+    required this.id,
+    required this.title,
+    required this.itemCount,
+    this.description = '',
+    this.thumbnailUrl,
+  });
+
+  final String id;
+  final String title;
+  final int itemCount;
+  final String description;
+  final String? thumbnailUrl;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'title': title,
+    'itemCount': itemCount,
+    'description': description,
+    if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
+  };
+}
+
+class YouTubePlaylistItem {
+  const YouTubePlaylistItem({
+    required this.videoId,
+    required this.title,
+    required this.playlistId,
+    this.channelTitle,
+    this.thumbnailUrl,
+    this.position = 0,
+  });
+
+  final String videoId;
+  final String title;
+  final String playlistId;
+  final String? channelTitle;
+  final String? thumbnailUrl;
+  final int position;
+}
+
+class YouTubeSyncSummary {
+  const YouTubeSyncSummary({
+    required this.playlistCount,
+    required this.trackCount,
+    required this.syncedAt,
+    this.playlists = const <YouTubePlaylist>[],
+  });
+
+  final int playlistCount;
+  final int trackCount;
+  final DateTime syncedAt;
+  final List<YouTubePlaylist> playlists;
 }
 
 // ---------------------------------------------------------------------------
-// Spotify OAuth 2.0 with PKCE (complete flow)
+// Pagination helpers
 
-/// Launches the Spotify authorization page and handles the redirect callback.
-/// Returns the authorization code, or throws on failure.
-Future<String?> _launchSpotifyAuth({required String clientId, required String redirectUri}) async {
-  // Generates PKCE codes for the authorization request
-  final pkce = _generatePkceCodes();
-  final verifier = pkce['verifier']!;
-  final challenge = pkce['challenge']!;
-
-  // Build the authorization URL
-  final authUrl = Uri.https(
-    'accounts.spotify.com',
-    '/authorize',
-    {
-      'response_type': 'code',
-      'client_id': clientId,
-      'scope': 'playlist-read-private playlist-read-collaborative user-library-read user-top-read',
-      'redirect_uri': redirectUri,
-      'state': DateTime.now().millisecondsSinceEpoch.toString(),
-      'code_challenge': challenge,
-      'code_challenge_method': 'S256',
-    },
-  );
-
-  // In a full implementation, this would use a redirect URI scheme
-  // (e.g., app://sonelix://auth/spotify) and capture the authorization
-  // code from the redirect. For now, we return the auth URL for the
-  // user to complete authentication, and the redirect callback handler
-  // would extract the code from the system browser.
-
-  return null; // Placeholder - full redirect URI handling needed
+/// Collects items from a cursor-based API (`nextPageToken` in the body) until
+/// the provider stops returning a token or [maxPages] pages are read.
+Future<List<T>> collectNextPageTokenPages<T>({
+  required Future<Map<String, dynamic>> Function(Uri uri) fetchPage,
+  required Uri firstPage,
+  required String tokenField,
+  required List<T> Function(Map<String, dynamic> json) parseItems,
+  int maxPages = 20,
+}) async {
+  final results = <T>[];
+  Uri? next = firstPage;
+  var pages = 0;
+  while (next != null && pages < maxPages) {
+    final json = await fetchPage(next);
+    results.addAll(parseItems(json));
+    final token = json[tokenField];
+    if (token is String && token.isNotEmpty) {
+      next = firstPage.replace(
+        queryParameters: <String, String>{
+          ...firstPage.queryParameters,
+          'pageToken': token,
+        },
+      );
+    } else {
+      next = null;
+    }
+    pages++;
+  }
+  return results;
 }
 
-/// Performs the full Spotify OAuth 2.0 PKCE flow.
-/// 1. Generates PKCE verifier/challenge
-/// 2. Authorizes at Spotify (via system browser)
-/// 3. Exchanges authorization code for tokens
-/// 4. Securely stores tokens
-Future<void> authenticateSpotifyFull({
-  required String clientId,
-  required String redirectUri,
-  required FlutterSecureStorage storage,
+/// Collects items from a next-URL API (Spotify's `next` field) until null.
+Future<List<T>> collectNextUrlPages<T>({
+  required Future<Map<String, dynamic>> Function(Uri uri) fetchPage,
+  required Uri firstPage,
+  required List<T> Function(Map<String, dynamic> json) parseItems,
+  int maxPages = 20,
 }) async {
-  try {
-    // Step 1: Generate PKCE codes
-    final pkce = _generatePkceCodes();
-    final verifier = pkce['verifier']!;
-    final challenge = pkce['challenge']!;
+  final results = <T>[];
+  Uri? next = firstPage;
+  var pages = 0;
+  while (next != null && pages < maxPages) {
+    final json = await fetchPage(next);
+    results.addAll(parseItems(json));
+    final rawNext = json['next'];
+    next = rawNext is String && rawNext.isNotEmpty
+        ? Uri.tryParse(rawNext)
+        : null;
+    pages++;
+  }
+  return results;
+}
 
-    // Step 2: Launch authorization URL via system browser
-    // The user completes authentication at Spotify
-    final authUrl = Uri.https(
-      'accounts.spotify.com',
-      '/authorize',
-      {
-        'response_type': 'code',
-        'client_id': clientId,
-        'scope': 'playlist-read-private playlist-read-collaborative user-library-read user-top-read',
-        'redirect_uri': redirectUri,
-        'state': DateTime.now().millisecondsSinceEpoch.toString(),
-        'code_challenge': challenge,
-        'code_challenge_method': 'S256',
+// ---------------------------------------------------------------------------
+// Response parsers
+
+List<SpotifyPlaylist> parseSpotifyPlaylistsPage(Map<String, dynamic> json) {
+  final rawItems = json['items'];
+  if (rawItems is! List) return const <SpotifyPlaylist>[];
+  final playlists = <SpotifyPlaylist>[];
+  for (final raw in rawItems) {
+    if (raw is! Map) continue;
+    final item = Map<String, dynamic>.from(raw);
+    final id = item['id'];
+    if (id is! String || id.isEmpty) continue;
+    var trackCount = 0;
+    final tracks = item['tracks'];
+    if (tracks is Map && tracks['total'] is num) {
+      trackCount = (tracks['total'] as num).toInt();
+    }
+    String? imageUrl;
+    final images = item['images'];
+    if (images is List) {
+      for (final image in images) {
+        if (image is Map && image['url'] is String) {
+          imageUrl = image['url'] as String;
+          break;
+        }
+      }
+    }
+    final owner = item['owner'];
+    final ownerName = owner is Map ? owner['display_name'] as String? : null;
+    playlists.add(
+      SpotifyPlaylist(
+        id: id,
+        name: (item['name'] as String?) ?? 'Untitled playlist',
+        trackCount: trackCount,
+        imageUrl: imageUrl,
+        ownerName: ownerName,
+      ),
+    );
+  }
+  return playlists;
+}
+
+String? _youtubeThumbnail(dynamic snippet) {
+  if (snippet is! Map) return null;
+  final thumbs = snippet['thumbnails'];
+  if (thumbs is! Map) return null;
+  for (final size in const <String>['high', 'medium', 'default']) {
+    final thumb = thumbs[size];
+    if (thumb is Map && thumb['url'] is String) return thumb['url'] as String;
+  }
+  return null;
+}
+
+List<YouTubePlaylist> parseYouTubePlaylistsPage(Map<String, dynamic> json) {
+  final rawItems = json['items'];
+  if (rawItems is! List) return const <YouTubePlaylist>[];
+  final playlists = <YouTubePlaylist>[];
+  for (final raw in rawItems) {
+    if (raw is! Map) continue;
+    final item = Map<String, dynamic>.from(raw);
+    final id = item['id'];
+    if (id is! String || id.isEmpty) continue;
+    final snippet = item['snippet'];
+    final contentDetails = item['contentDetails'];
+    var itemCount = 0;
+    if (contentDetails is Map && contentDetails['itemCount'] is num) {
+      itemCount = (contentDetails['itemCount'] as num).toInt();
+    }
+    playlists.add(
+      YouTubePlaylist(
+        id: id,
+        title: snippet is Map
+            ? ((snippet['title'] as String?) ?? 'Untitled playlist')
+            : 'Untitled playlist',
+        itemCount: itemCount,
+        description: snippet is Map ? ((snippet['description'] as String?) ?? '') : '',
+        thumbnailUrl: _youtubeThumbnail(snippet),
+      ),
+    );
+  }
+  return playlists;
+}
+
+List<YouTubePlaylistItem> parseYouTubePlaylistItemsPage(
+  Map<String, dynamic> json,
+) {
+  final rawItems = json['items'];
+  if (rawItems is! List) return const <YouTubePlaylistItem>[];
+  final items = <YouTubePlaylistItem>[];
+  for (final raw in rawItems) {
+    if (raw is! Map) continue;
+    final item = Map<String, dynamic>.from(raw);
+    final snippet = item['snippet'];
+    final contentDetails = item['contentDetails'];
+    if (snippet is! Map) continue;
+    final resourceId = snippet['resourceId'];
+    String? videoId;
+    if (resourceId is Map && resourceId['videoId'] is String) {
+      videoId = resourceId['videoId'] as String;
+    } else if (contentDetails is Map && contentDetails['videoId'] is String) {
+      videoId = contentDetails['videoId'] as String;
+    }
+    if (videoId == null || videoId.isEmpty) continue;
+    final position = snippet['position'] is num
+        ? (snippet['position'] as num).toInt()
+        : 0;
+    items.add(
+      YouTubePlaylistItem(
+        videoId: videoId,
+        title: (snippet['title'] as String?) ?? 'Untitled video',
+        playlistId:
+            (snippet['playlistId'] as String?) ??
+            (item['id'] is String ? item['id'] as String : ''),
+        channelTitle:
+            (snippet['videoOwnerChannelTitle'] as String?) ??
+            (snippet['channelTitle'] as String?),
+        thumbnailUrl: _youtubeThumbnail(snippet),
+        position: position,
+      ),
+    );
+  }
+  return items;
+}
+
+// ---------------------------------------------------------------------------
+// Service
+
+typedef BrowserOpener = Future<bool> Function(Uri uri);
+typedef RedirectWaiter =
+    Future<Uri?> Function({
+      required bool Function(Uri uri) matches,
+      required Duration timeout,
+    });
+
+/// Owns provider sessions, token refresh, and read-only playlist sync.
+class AuthService extends ChangeNotifier {
+  AuthService({
+    KeyValueStore? store,
+    http.Client Function()? httpClientFactory,
+    BrowserOpener? openBrowser,
+    RedirectWaiter? awaitRedirect,
+    GoogleSignIn Function()? googleSignInFactory,
+    this.spotifyClientId = kSpotifyClientId,
+    this.spotifyRedirectUri = kSpotifyRedirectUri,
+    String googleWebClientId = kGoogleWebClientId,
+    DateTime Function()? now,
+  }) : _store = store ?? SecureKeyValueStore(),
+       _newHttpClient = httpClientFactory ?? http.Client.new,
+       _openBrowser = openBrowser ?? _openSystemBrowser,
+       _awaitRedirect = awaitRedirect ?? _defaultAwaitRedirect,
+       _googleSignInFactory =
+           googleSignInFactory ??
+           (() => GoogleSignIn(
+             serverClientId: googleWebClientId,
+             scopes: kGoogleScopes,
+           )),
+       _googleWebClientId = googleWebClientId,
+       _now = now ?? DateTime.now;
+
+  /// Shared instance used by the app.
+  static final AuthService instance = AuthService();
+
+  final KeyValueStore _store;
+  final http.Client Function() _newHttpClient;
+  final BrowserOpener _openBrowser;
+  final RedirectWaiter _awaitRedirect;
+  final GoogleSignIn Function() _googleSignInFactory;
+
+  /// Configured Spotify client ID (empty when the build is unconfigured).
+  final String spotifyClientId;
+
+  /// Redirect URI registered for the Spotify callback.
+  final String spotifyRedirectUri;
+
+  final String _googleWebClientId;
+  final DateTime Function() _now;
+
+  GoogleSignIn? _googleSignInInstance;
+  GoogleSignIn get _googleSignIn =>
+      _googleSignInInstance ??= _googleSignInFactory();
+
+  bool _initialized = false;
+  bool _busy = false;
+  String? _busyProvider;
+  String? _error;
+
+  SpotifySession? _spotify;
+  GoogleSession? _google;
+  List<SpotifyPlaylist> _spotifyPlaylists = const <SpotifyPlaylist>[];
+  List<YouTubePlaylist> _youtubePlaylists = const <YouTubePlaylist>[];
+  Map<String, List<YouTubePlaylistItem>> _youtubeItemsByPlaylist =
+      const <String, List<YouTubePlaylistItem>>{};
+  DateTime? _spotifyLastSync;
+  DateTime? _googleLastSync;
+  SpotifySyncSummary? _lastSpotifySummary;
+  YouTubeSyncSummary? _lastGoogleSummary;
+  String? _spotifySyncError;
+  String? _googleSyncError;
+  bool _syncingSpotify = false;
+  bool _syncingGoogle = false;
+
+  /// Whether stored sessions have been restored once.
+  bool get initialized => _initialized;
+
+  /// Whether an account action (connect/disconnect) is running.
+  bool get busy => _busy;
+
+  /// Provider currently running an action, if any.
+  String? get busyProvider => _busyProvider;
+
+  /// Last user-visible error.
+  String? get error => _error;
+
+  /// Configured Google Web client ID.
+  String get googleWebClientId => _googleWebClientId;
+
+  SpotifySession? get spotify => _spotify;
+  GoogleSession? get google => _google;
+  bool get spotifyConnected => _spotify != null;
+  bool get googleConnected => _google != null;
+  bool get syncingSpotify => _syncingSpotify;
+  bool get syncingGoogle => _syncingGoogle;
+  String? get spotifySyncError => _spotifySyncError;
+  String? get googleSyncError => _googleSyncError;
+  DateTime? get spotifyLastSync => _spotifyLastSync;
+  DateTime? get googleLastSync => _googleLastSync;
+  List<SpotifyPlaylist> get spotifyPlaylists => _spotifyPlaylists;
+  List<YouTubePlaylist> get youtubePlaylists => _youtubePlaylists;
+  SpotifySyncSummary? get lastSpotifySummary => _lastSpotifySummary;
+  YouTubeSyncSummary? get lastGoogleSummary => _lastGoogleSummary;
+
+  List<YouTubePlaylistItem> youtubeItemsFor(String playlistId) =>
+      _youtubeItemsByPlaylist[playlistId] ?? const <YouTubePlaylistItem>[];
+
+  static Future<bool> _openSystemBrowser(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
+
+  static Future<Uri?> _defaultAwaitRedirect({
+    required bool Function(Uri uri) matches,
+    required Duration timeout,
+  }) => OAuthLinkListener.instance.waitForRedirect(
+    matches: matches,
+    timeout: timeout,
+  );
+
+  void _setBusy(bool busy, String? provider) {
+    _busy = busy;
+    _busyProvider = provider;
+    notifyListeners();
+  }
+
+  // -------------------------------------------------------------------------
+  // Lifecycle
+
+  /// Restores secure-storage sessions and starts a background YouTube sync
+  /// when a Google account is already connected.
+  Future<void> initialize() async {
+    if (_initialized || _busy) return;
+    _busy = true;
+    notifyListeners();
+    try {
+      _spotify = await _restoreSpotifySession();
+      _google = await _restoreGoogleSession();
+      _spotifyLastSync = _parseDate(
+        await _store.read(AuthKeys.spotifyLastSync),
+      );
+      _googleLastSync = _parseDate(await _store.read(AuthKeys.googleLastSync));
+    } catch (_) {
+      _error = 'Could not restore connected accounts.';
+    } finally {
+      _initialized = true;
+      _busy = false;
+      notifyListeners();
+    }
+    if (_google != null) {
+      unawaited(syncYouTubePlaylists(rethrowErrors: false));
+    }
+  }
+
+  DateTime? _parseDate(String? value) {
+    if (value == null || value.isEmpty) return null;
+    return DateTime.tryParse(value)?.toUtc();
+  }
+
+  // -------------------------------------------------------------------------
+  // Spotify
+
+  /// Runs the interactive Spotify PKCE flow in the system browser.
+  Future<SpotifySession> connectSpotify() async {
+    if (spotifyClientId.isEmpty) {
+      throw const AuthException(
+        'Spotify is not configured in this build. '
+        'Build with --dart-define=SONELIX_SPOTIFY_CLIENT_ID=<client id>.',
+        code: 'not_configured',
+      );
+    }
+    final session = await _connectSpotifyInteractive();
+    unawaited(syncSpotifyPlaylists(rethrowErrors: false));
+    return session;
+  }
+
+  Future<SpotifySession> _connectSpotifyInteractive() async {
+    if (_busy) {
+      throw const AuthException(
+        'Another account action is still running.',
+        code: 'busy',
+      );
+    }
+    _setBusy(true, 'spotify');
+    try {
+      final pkce = generatePkceCodes();
+      final authorizeUri = buildSpotifyAuthorizeUri(
+        clientId: spotifyClientId,
+        redirectUri: spotifyRedirectUri,
+        pkce: pkce,
+      );
+      final redirectFuture = _awaitRedirect(
+        matches: (uri) =>
+            uri.scheme == 'sonelix' &&
+            uri.host == 'oauth' &&
+            uri.path == '/spotify',
+        timeout: const Duration(minutes: 5),
+      );
+      final opened = await _openBrowser(authorizeUri);
+      if (!opened) {
+        throw const AuthException(
+          'Could not open the system browser for Spotify sign-in.',
+          code: 'browser_unavailable',
+        );
+      }
+      final redirect = await redirectFuture;
+      if (redirect == null) {
+        throw const AuthException(
+          'Spotify sign-in timed out before the browser returned.',
+          code: 'timeout',
+        );
+      }
+      final params = redirect.queryParameters;
+      final providerError = params['error'];
+      if (providerError != null && providerError.isNotEmpty) {
+        final description = params['error_description'];
+        throw AuthException(
+          description != null && description.isNotEmpty
+              ? 'Spotify sign-in failed: $description'
+              : 'Spotify sign-in was declined ($providerError).',
+          code: providerError,
+        );
+      }
+      if (!constantTimeEquals(params['state'] ?? '', pkce.state)) {
+        throw const AuthException(
+          'Spotify sign-in was rejected because the security state did not match.',
+          code: 'state_mismatch',
+        );
+      }
+      final code = params['code'];
+      if (code == null || code.isEmpty) {
+        throw const AuthException(
+          'Spotify did not return an authorization code.',
+          code: 'missing_code',
+        );
+      }
+
+      final client = _newHttpClient();
+      late final OAuthTokenResponse token;
+      String? displayName;
+      String? avatarUrl;
+      String? userId;
+      try {
+        token = await exchangeSpotifyCode(
+          client: client,
+          clientId: spotifyClientId,
+          code: code,
+          redirectUri: spotifyRedirectUri,
+          codeVerifier: pkce.verifier,
+        );
+        try {
+          final profileResponse = await client.get(
+            Uri.https('api.spotify.com', '/v1/me'),
+            headers: <String, String>{
+              'Authorization': 'Bearer ${token.accessToken}',
+              'Accept': 'application/json',
+            },
+          );
+          if (profileResponse.statusCode == 200) {
+            final decoded = jsonDecode(profileResponse.body);
+            if (decoded is Map<String, dynamic>) {
+              displayName = decoded['display_name'] as String?;
+              userId = decoded['id'] as String?;
+              final images = decoded['images'];
+              if (images is List && images.isNotEmpty && images.first is Map) {
+                avatarUrl = (images.first as Map)['url'] as String?;
+              }
+            }
+          }
+        } on Exception {
+          // Profile details are optional; the tokens remain usable without them.
+        }
+      } finally {
+        client.close();
+      }
+
+      final scopeText = token.scope ?? kSpotifyScopes.join(' ');
+      final session = SpotifySession(
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken ?? '',
+        expiresAt: _now().add(Duration(seconds: token.expiresIn)),
+        displayName: displayName,
+        avatarUrl: avatarUrl,
+        userId: userId,
+        scopes: scopeText
+            .split(' ')
+            .where((scope) => scope.isNotEmpty)
+            .toList(growable: false),
+      );
+      await _saveSpotifySession(session);
+      _spotify = session;
+      _spotifySyncError = null;
+      _error = null;
+      return session;
+    } on AuthException catch (e) {
+      _error = e.message;
+      rethrow;
+    } catch (e) {
+      _error = 'Spotify sign-in failed: $e';
+      throw AuthException(_error!);
+    } finally {
+      _setBusy(false, null);
+    }
+  }
+
+  Future<SpotifySession> _refreshSpotifySession(SpotifySession session) async {
+    if (session.refreshToken.isEmpty) {
+      throw const AuthException(
+        'Spotify session expired. Connect your account again.',
+        code: 'invalid_grant',
+      );
+    }
+    final client = _newHttpClient();
+    try {
+      final token = await refreshSpotifyAccessToken(
+        client: client,
+        clientId: spotifyClientId,
+        refreshToken: session.refreshToken,
+      );
+      return session.copyWith(
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken ?? session.refreshToken,
+        expiresAt: _now().add(Duration(seconds: token.expiresIn)),
+        scopes: token.scope != null && token.scope!.isNotEmpty
+            ? token.scope!
+                  .split(' ')
+                  .where((scope) => scope.isNotEmpty)
+                  .toList(growable: false)
+            : session.scopes,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<String> _ensureValidSpotifyAccessToken() async {
+    final current = _spotify;
+    if (current == null) {
+      throw const AuthException(
+        'Connect a Spotify account first.',
+        code: 'not_connected',
+      );
+    }
+    if (!current.isExpiredAt(_now())) return current.accessToken;
+    final refreshed = await _refreshSpotifySession(current);
+    _spotify = refreshed;
+    await _saveSpotifySession(refreshed);
+    notifyListeners();
+    return refreshed.accessToken;
+  }
+
+  /// Fetches every Spotify playlist, following `next` links.
+  Future<List<SpotifyPlaylist>> _fetchSpotifyPlaylists(
+    String accessToken,
+  ) async {
+    final client = _newHttpClient();
+    try {
+      return await collectNextUrlPages<SpotifyPlaylist>(
+        fetchPage: (uri) => _spotifyGetJson(client, uri, accessToken),
+        firstPage: Uri.https('api.spotify.com', '/v1/me/playlists', <String, String>{
+          'limit': '50',
+        }),
+        parseItems: parseSpotifyPlaylistsPage,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<Map<String, dynamic>> _spotifyGetJson(
+    http.Client client,
+    Uri uri,
+    String accessToken,
+  ) async {
+    final response = await client.get(
+      uri,
+      headers: <String, String>{
+        'Authorization': 'Bearer $accessToken',
+        'Accept': 'application/json',
       },
     );
+    Map<String, dynamic>? json;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) json = decoded;
+    } on FormatException {
+      json = null;
+    }
+    if (response.statusCode == 200) {
+      if (json == null) {
+        throw const AuthException('Spotify returned an unreadable response.');
+      }
+      return json;
+    }
+    if (response.statusCode == 401) {
+      throw const AuthException(
+        'Spotify session expired. Connect your account again.',
+        code: 'unauthorized',
+      );
+    }
+    String? detail;
+    if (json != null) {
+      final error = json['error'];
+      if (error is Map && error['message'] is String) {
+        detail = error['message'] as String;
+      }
+    }
+    if (response.statusCode == 403) {
+      throw AuthException(
+        'Spotify refused the request${detail == null ? '' : ': $detail'}. '
+        'Check the granted scopes.',
+        code: 'forbidden',
+      );
+    }
+    throw AuthException(
+      'Spotify request failed (HTTP ${response.statusCode})'
+      '${detail == null ? '' : ': $detail'}.',
+    );
+  }
 
-    // For a full implementation, use url_handler or similar to capture
-    // the redirect URI from the system browser and extract the authorization
-    // code. The code would then be exchanged for tokens in Step 3.
+  Future<void> _saveSpotifySession(SpotifySession session) async {
+    await _store.write(AuthKeys.spotifyAccessToken, session.accessToken);
+    await _store.write(AuthKeys.spotifyRefreshToken, session.refreshToken);
+    await _store.write(
+      AuthKeys.spotifyTokenExpiry,
+      session.expiresAt.toUtc().toIso8601String(),
+    );
+    if (session.displayName != null) {
+      await _store.write(AuthKeys.spotifyDisplayName, session.displayName!);
+    }
+    if (session.avatarUrl != null) {
+      await _store.write(AuthKeys.spotifyAvatarUrl, session.avatarUrl!);
+    }
+    if (session.userId != null) {
+      await _store.write(AuthKeys.spotifyUserId, session.userId!);
+    }
+    await _store.write(AuthKeys.spotifyScopes, session.scopes.join(' '));
+  }
 
-    // Step 3: Exchange authorization code for tokens
-    // final tokenResponse = await http.post(
-    //   'https://accounts.spotify.com/api/token',
-    //   headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-    //   body: {
-    //     'grant_type': 'authorization_code',
-    //     'code': authorizationCode,
-    //     'redirect_uri': redirectUri,
-    //     'client_id': clientId,
-    //     'code_verifier': verifier,
-    //   },
-    // );
+  Future<SpotifySession?> _restoreSpotifySession() async {
+    final accessToken = await _store.read(AuthKeys.spotifyAccessToken);
+    if (accessToken == null || accessToken.isEmpty) return null;
+    final refreshToken = await _store.read(AuthKeys.spotifyRefreshToken) ?? '';
+    final scopesRaw = await _store.read(AuthKeys.spotifyScopes) ?? '';
+    var session = SpotifySession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expiresAt:
+          _parseDate(await _store.read(AuthKeys.spotifyTokenExpiry)) ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      displayName: await _store.read(AuthKeys.spotifyDisplayName),
+      avatarUrl: await _store.read(AuthKeys.spotifyAvatarUrl),
+      userId: await _store.read(AuthKeys.spotifyUserId),
+      scopes: scopesRaw
+          .split(' ')
+          .where((scope) => scope.isNotEmpty)
+          .toList(growable: false),
+    );
+    if (!session.isExpiredAt(_now())) return session;
+    try {
+      session = await _refreshSpotifySession(session);
+      await _saveSpotifySession(session);
+      return session;
+    } on AuthException catch (e) {
+      if (e.code == 'invalid_grant') {
+        await _clearSpotifyStorage();
+        return null;
+      }
+      // Transient failure: keep the stored session so a later sync can retry.
+      return session;
+    } catch (_) {
+      return session;
+    }
+  }
 
-    // Step 4: Store tokens securely
-    // await storage.write(key: 'spotify_access_token', value: tokenResponse.accessToken);
-    // await storage.write(key: 'spotify_refresh_token', value: tokenResponse.refreshToken);
-    // await storage.write(key: 'spotify_token_expiry', value: tokenResponse.expiresIn);
+  /// Refreshes the session if needed and reads every Spotify playlist.
+  Future<SpotifySyncSummary?> syncSpotifyPlaylists({
+    bool rethrowErrors = true,
+  }) async {
+    if (_spotify == null) {
+      if (rethrowErrors) {
+        throw const AuthException(
+          'Connect a Spotify account first.',
+          code: 'not_connected',
+        );
+      }
+      return null;
+    }
+    if (_syncingSpotify) return _lastSpotifySummary;
+    _syncingSpotify = true;
+    _spotifySyncError = null;
+    notifyListeners();
+    try {
+      final accessToken = await _ensureValidSpotifyAccessToken();
+      final playlists = await _fetchSpotifyPlaylists(accessToken);
+      final now = _now();
+      final trackCount = playlists.fold<int>(
+        0,
+        (sum, playlist) => sum + playlist.trackCount,
+      );
+      final summary = SpotifySyncSummary(
+        playlistCount: playlists.length,
+        trackCount: trackCount,
+        syncedAt: now,
+      );
+      _spotifyPlaylists = List<SpotifyPlaylist>.unmodifiable(playlists);
+      _spotifyLastSync = now;
+      _lastSpotifySummary = summary;
+      await _store.write(
+        AuthKeys.spotifyLastSync,
+        now.toUtc().toIso8601String(),
+      );
+      await _store.write(
+        AuthKeys.spotifyPlaylistCount,
+        '${playlists.length}',
+      );
+      await _store.write(AuthKeys.spotifyTrackCount, '$trackCount');
+      return summary;
+    } on AuthException catch (e) {
+      _spotifySyncError = e.message;
+      _error = e.message;
+      if (e.code == 'invalid_grant' || e.code == 'unauthorized') {
+        await _clearSpotifyStorage();
+        _spotify = null;
+        _spotifyPlaylists = const <SpotifyPlaylist>[];
+        _spotifyLastSync = null;
+        _lastSpotifySummary = null;
+      }
+      if (rethrowErrors) rethrow;
+      return null;
+    } catch (e) {
+      _spotifySyncError = 'Spotify playlist sync failed: $e';
+      _error = _spotifySyncError;
+      if (rethrowErrors) throw AuthException(_spotifySyncError!);
+      return null;
+    } finally {
+      _syncingSpotify = false;
+      notifyListeners();
+    }
+  }
 
-    // TODO: Complete the redirect URI handler and token exchange
-    // This requires platform-specific configuration:
-    // - Android: intent filter with android.intent.action.VIEW in AndroidManifest
-    // - iOS: LSUrl schemes in Info.plist
-    // The authorization code must be captured from the system browser redirect.
+  Future<void> _clearSpotifyStorage() async {
+    for (final key in const <String>[
+      AuthKeys.spotifyAccessToken,
+      AuthKeys.spotifyRefreshToken,
+      AuthKeys.spotifyTokenExpiry,
+      AuthKeys.spotifyDisplayName,
+      AuthKeys.spotifyAvatarUrl,
+      AuthKeys.spotifyUserId,
+      AuthKeys.spotifyScopes,
+      AuthKeys.spotifyLastSync,
+      AuthKeys.spotifyPlaylistCount,
+      AuthKeys.spotifyTrackCount,
+    ]) {
+      await _store.delete(key);
+    }
+  }
 
-    debugPrint('Spotify auth URL: $authUrl');
-    // TODO: Implement platform-specific redirect URI handling to capture
-    // the authorization code and complete the token exchange.
+  /// Disconnects Spotify by dropping the stored tokens and cached playlists.
+  ///
+  /// Spotify has no public token-revocation endpoint for public PKCE clients;
+  /// removing the refresh token locally ends the app's access.
+  Future<void> disconnectSpotify() async {
+    await _clearSpotifyStorage();
+    _spotify = null;
+    _spotifyPlaylists = const <SpotifyPlaylist>[];
+    _spotifyLastSync = null;
+    _lastSpotifySummary = null;
+    _spotifySyncError = null;
+    notifyListeners();
+  }
 
-  } catch (e) {
-    debugPrint('Spotify authentication error: $e');
-    rethrow;
+  // -------------------------------------------------------------------------
+  // Google / YouTube
+
+  /// Runs interactive Google Sign-In with read-only YouTube access.
+  Future<GoogleSession> connectGoogle() async {
+    final session = await _signInGoogleInteractively();
+    unawaited(syncYouTubePlaylists(rethrowErrors: false));
+    return session;
+  }
+
+  Future<GoogleSession> _signInGoogleInteractively() async {
+    if (_busy) {
+      throw const AuthException(
+        'Another account action is still running.',
+        code: 'busy',
+      );
+    }
+    _setBusy(true, 'google');
+    try {
+      final account = await _googleSignIn.signIn();
+      if (account == null) throw const AuthCancelledException();
+      final session = await _sessionFromGoogleAccount(account);
+      _google = session;
+      _googleSyncError = null;
+      _error = null;
+      return session;
+    } on AuthException catch (e) {
+      if (e is! AuthCancelledException) _error = e.message;
+      rethrow;
+    } catch (e) {
+      _error = _googleErrorText(e);
+      throw AuthException(_error!);
+    } finally {
+      _setBusy(false, null);
+    }
+  }
+
+  String _googleErrorText(Object error) {
+    final text = error.toString().replaceFirst('PlatformException(', '');
+    return 'Google sign-in failed: $text';
+  }
+
+  Future<GoogleSession> _sessionFromGoogleAccount(
+    GoogleSignInAccount account,
+  ) async {
+    final authentication = await account.authentication;
+    final accessToken = authentication.accessToken;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw const AuthException(
+        'Google did not return an access token. Try signing in again.',
+        code: 'missing_token',
+      );
+    }
+    final idToken = authentication.idToken;
+    final session = GoogleSession(
+      accessToken: accessToken,
+      idToken: idToken,
+      expiresAt:
+          parseJwtExpiry(idToken) ??
+          _now().toUtc().add(const Duration(minutes: 55)),
+      displayName: account.displayName ?? account.email,
+      email: account.email,
+      photoUrl: account.photoUrl,
+    );
+    await _saveGoogleSession(session);
+    return session;
+  }
+
+  Future<String> _ensureValidGoogleAccessToken({
+    bool forceRefresh = false,
+  }) async {
+    final current = _google;
+    if (current == null) {
+      throw const AuthException(
+        'Connect a Google account first.',
+        code: 'not_connected',
+      );
+    }
+    if (!forceRefresh && !current.isExpiredAt(_now())) {
+      return current.accessToken;
+    }
+    GoogleSignInAccount? account;
+    try {
+      account = await _googleSignIn.signInSilently(suppressErrors: false);
+    } catch (_) {
+      account = null;
+    }
+    if (account == null) {
+      throw const AuthException(
+        'Google session expired. Reconnect your account.',
+        code: 'unauthorized',
+      );
+    }
+    final refreshed = await _sessionFromGoogleAccount(account);
+    _google = refreshed;
+    notifyListeners();
+    return refreshed.accessToken;
+  }
+
+  Future<Map<String, dynamic>> _youtubeGet(Uri uri) async {
+    final token = await _ensureValidGoogleAccessToken();
+    final client = _newHttpClient();
+    try {
+      final response = await client.get(
+        uri,
+        headers: <String, String>{
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/json',
+        },
+      );
+      if (response.statusCode == 401) {
+        // The token was rejected mid-session: force one silent refresh + retry.
+        final refreshed = await _ensureValidGoogleAccessToken(
+          forceRefresh: true,
+        );
+        final retry = await client.get(
+          uri,
+          headers: <String, String>{
+            'Authorization': 'Bearer $refreshed',
+            'Accept': 'application/json',
+          },
+        );
+        return _decodeYouTubeResponse(retry);
+      }
+      return _decodeYouTubeResponse(response);
+    } finally {
+      client.close();
+    }
+  }
+
+  Map<String, dynamic> _decodeYouTubeResponse(http.Response response) {
+    Map<String, dynamic>? json;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) json = decoded;
+    } on FormatException {
+      json = null;
+    }
+    if (response.statusCode == 200) {
+      if (json == null) {
+        throw const AuthException('YouTube returned an unreadable response.');
+      }
+      return json;
+    }
+    String? detail;
+    if (json != null) {
+      final error = json['error'];
+      if (error is Map) {
+        if (error['message'] is String) detail = error['message'] as String;
+        final errors = error['errors'];
+        if (detail == null &&
+            errors is List &&
+            errors.isNotEmpty &&
+            errors.first is Map &&
+            (errors.first as Map)['reason'] is String) {
+          detail = (errors.first as Map)['reason'] as String;
+        }
+      }
+    }
+    if (response.statusCode == 401) {
+      throw const AuthException(
+        'Google session expired. Reconnect your account.',
+        code: 'unauthorized',
+      );
+    }
+    if (response.statusCode == 403) {
+      throw AuthException(
+        'YouTube refused the request: ${detail ?? 'access denied'}.',
+        code: 'forbidden',
+      );
+    }
+    throw AuthException(
+      'YouTube request failed (HTTP ${response.statusCode})'
+      '${detail == null ? '' : ': $detail'}.',
+    );
+  }
+
+  Future<List<YouTubePlaylist>> _fetchYouTubePlaylists() {
+    return collectNextPageTokenPages<YouTubePlaylist>(
+      fetchPage: _youtubeGet,
+      firstPage: Uri.https('www.googleapis.com', '/youtube/v3/playlists', <String, String>{
+        'part': 'snippet,contentDetails',
+        'mine': 'true',
+        'maxResults': '50',
+      }),
+      tokenField: 'nextPageToken',
+      parseItems: parseYouTubePlaylistsPage,
+    );
+  }
+
+  Future<List<YouTubePlaylistItem>> _fetchYouTubePlaylistItems(
+    String playlistId,
+  ) {
+    return collectNextPageTokenPages<YouTubePlaylistItem>(
+      fetchPage: _youtubeGet,
+      firstPage: Uri.https(
+        'www.googleapis.com',
+        '/youtube/v3/playlistItems',
+        <String, String>{
+          'part': 'snippet,contentDetails',
+          'playlistId': playlistId,
+          'maxResults': '50',
+        },
+      ),
+      tokenField: 'nextPageToken',
+      parseItems: parseYouTubePlaylistItemsPage,
+    );
+  }
+
+  /// Performs a read-only sync of the connected channel's playlists and their
+  /// items. Every request is a GET; nothing is written back to YouTube.
+  Future<YouTubeSyncSummary?> syncYouTubePlaylists({
+    bool rethrowErrors = true,
+  }) async {
+    if (_google == null) {
+      if (rethrowErrors) {
+        throw const AuthException(
+          'Connect a Google account first.',
+          code: 'not_connected',
+        );
+      }
+      return null;
+    }
+    if (_syncingGoogle) return _lastGoogleSummary;
+    _syncingGoogle = true;
+    _googleSyncError = null;
+    notifyListeners();
+    try {
+      final playlists = await _fetchYouTubePlaylists();
+      final itemsByPlaylist = <String, List<YouTubePlaylistItem>>{};
+      var totalItems = 0;
+      // Sync items for the first playlists so nextPageToken pagination is
+      // exercised for both endpoints while staying inside the API quota.
+      for (final playlist in playlists.take(25)) {
+        final items = await _fetchYouTubePlaylistItems(playlist.id);
+        itemsByPlaylist[playlist.id] = List<YouTubePlaylistItem>.unmodifiable(
+          items,
+        );
+        totalItems += items.length;
+      }
+      final now = _now();
+      final summary = YouTubeSyncSummary(
+        playlistCount: playlists.length,
+        trackCount: totalItems,
+        syncedAt: now,
+        playlists: List<YouTubePlaylist>.unmodifiable(playlists),
+      );
+      _youtubePlaylists = List<YouTubePlaylist>.unmodifiable(playlists);
+      _youtubeItemsByPlaylist =
+          Map<String, List<YouTubePlaylistItem>>.unmodifiable(itemsByPlaylist);
+      _googleLastSync = now;
+      _lastGoogleSummary = summary;
+      await _store.write(
+        AuthKeys.googleLastSync,
+        now.toUtc().toIso8601String(),
+      );
+      await _store.write(
+        AuthKeys.googlePlaylistCount,
+        '${playlists.length}',
+      );
+      await _store.write(AuthKeys.googleTrackCount, '$totalItems');
+      await _store.write(
+        AuthKeys.googlePlaylistsJson,
+        jsonEncode(
+          playlists.take(50).map((playlist) => playlist.toJson()).toList(),
+        ),
+      );
+      return summary;
+    } on AuthException catch (e) {
+      _googleSyncError = e.message;
+      _error = e.message;
+      if (rethrowErrors) rethrow;
+      return null;
+    } catch (e) {
+      _googleSyncError = 'YouTube playlist sync failed: $e';
+      _error = _googleSyncError;
+      if (rethrowErrors) throw AuthException(_googleSyncError!);
+      return null;
+    } finally {
+      _syncingGoogle = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _saveGoogleSession(GoogleSession session) async {
+    await _store.write(AuthKeys.googleAccessToken, session.accessToken);
+    if (session.idToken != null) {
+      await _store.write(AuthKeys.googleIdToken, session.idToken!);
+    }
+    if (session.displayName != null) {
+      await _store.write(AuthKeys.googleProfileName, session.displayName!);
+    }
+    if (session.photoUrl != null) {
+      await _store.write(AuthKeys.googleProfilePhoto, session.photoUrl!);
+    }
+    if (session.email != null) {
+      await _store.write(AuthKeys.googleEmail, session.email!);
+    }
+    await _store.write(
+      AuthKeys.googleTokenExpiry,
+      session.expiresAt.toUtc().toIso8601String(),
+    );
+  }
+
+  Future<GoogleSession?> _restoreGoogleSession() async {
+    final accessToken = await _store.read(AuthKeys.googleAccessToken);
+    if (accessToken == null || accessToken.isEmpty) return null;
+    final session = GoogleSession(
+      accessToken: accessToken,
+      idToken: await _store.read(AuthKeys.googleIdToken),
+      expiresAt:
+          _parseDate(await _store.read(AuthKeys.googleTokenExpiry)) ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      displayName: await _store.read(AuthKeys.googleProfileName),
+      email: await _store.read(AuthKeys.googleEmail),
+      photoUrl: await _store.read(AuthKeys.googleProfilePhoto),
+    );
+    if (!session.isExpiredAt(_now())) return session;
+    try {
+      final account = await _googleSignIn.signInSilently();
+      if (account != null) return await _sessionFromGoogleAccount(account);
+    } catch (_) {
+      // Keep the stored profile so the UI can ask for reconnect.
+    }
+    return session;
+  }
+
+  Future<void> _clearGoogleStorage() async {
+    for (final key in const <String>[
+      AuthKeys.googleAccessToken,
+      AuthKeys.googleIdToken,
+      AuthKeys.googleProfileName,
+      AuthKeys.googleProfilePhoto,
+      AuthKeys.googleEmail,
+      AuthKeys.googleTokenExpiry,
+      AuthKeys.googleLastSync,
+      AuthKeys.googlePlaylistCount,
+      AuthKeys.googleTrackCount,
+      AuthKeys.googlePlaylistsJson,
+    ]) {
+      await _store.delete(key);
+    }
+  }
+
+  /// Switches to a different Google account by revoking the old session and
+  /// showing the system account picker again.
+  Future<GoogleSession> switchGoogleAccount() async {
+    if (_busy) {
+      throw const AuthException(
+        'Another account action is still running.',
+        code: 'busy',
+      );
+    }
+    _setBusy(true, 'google');
+    try {
+      try {
+        await _googleSignIn.disconnect();
+      } catch (_) {
+        // The old grant may already be gone; local cleanup still runs.
+      }
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {
+        // Sign-out is best-effort for the same reason.
+      }
+      await _clearGoogleStorage();
+      _google = null;
+      _youtubePlaylists = const <YouTubePlaylist>[];
+      _youtubeItemsByPlaylist =
+          const <String, List<YouTubePlaylistItem>>{};
+      _googleLastSync = null;
+      _lastGoogleSummary = null;
+      _googleSyncError = null;
+    } finally {
+      _setBusy(false, null);
+    }
+    return connectGoogle();
+  }
+
+  /// Revokes the Google grant and removes every stored Google token/profile.
+  Future<void> disconnectGoogle() async {
+    _setBusy(true, 'google');
+    try {
+      try {
+        await _googleSignIn.disconnect();
+      } catch (_) {
+        // Revocation needs Google Play services; local cleanup still runs.
+      }
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {
+        // Best-effort for the same reason.
+      }
+      await _clearGoogleStorage();
+      _google = null;
+      _youtubePlaylists = const <YouTubePlaylist>[];
+      _youtubeItemsByPlaylist =
+          const <String, List<YouTubePlaylistItem>>{};
+      _googleLastSync = null;
+      _lastGoogleSummary = null;
+      _googleSyncError = null;
+      _error = null;
+    } finally {
+      _setBusy(false, null);
+    }
   }
 }
 
-/// Refreshes an expired access token using a refresh token.
-/// In a mobile PKCE flow, token refresh may require re-authorization,
-/// or using the refresh token if the provider allows it from a mobile client.
-/// For Spotify, refresh tokens can be exchanged for new access tokens
-/// using the same client configuration.
-Future<String?> refreshToken({
-  required String refreshToken,
-  required String clientId,
-  required String clientSecret, // Only for server-side; mobile uses PKCE refresh
-}) async {
-  // In a mobile PKCE flow, token refresh may require re-authorization
-  // or using the refresh token if the provider allows it from a mobile client
-  // For Spotify, refresh tokens can be exchanged for new access tokens
-  // using the same client configuration
-  // TODO: Implement platform-specific token refresh
-  // For now, throw a descriptive error indicating the requirement
-  throw UnsupportedError(
-    'Token refresh requires platform-specific implementation. '
-    'Configure a redirect URI handler (Android intent filter or iOS LSUrl scheme) '
-    'to capture the authorization code and exchange it for tokens. '
-    'See owner-side configuration instructions for Spotify PKCE flow setup.',
-  );
-}
-
-/// Disconnects a Spotify account and revokes its access.
-/// Uses the Spotify API revocation endpoint.
-Future<void> disconnectSpotify({
-  required FlutterSecureStorage storage,
-}) async {
-  // Clear all Spotify-related secure storage
-  await storage.delete(key: 'spotify_access_token');
-  await storage.delete(key: 'spotify_refresh_token');
-  await storage.delete(key: 'spotify_display_name');
-  await storage.delete(key: 'spotify_avatar_url');
-  await storage.delete(key: 'spotify_last_sync');
-  // Note: Spotify API revocation would use the revocation endpoint
-  // https://developer.spotify.com/documentation/web-api/reference/#api-endpoint-delete-v1-me-tokenrevocation
-}
-
-// ---------------------------------------------------------------------------
-// Google account disconnect
-
-/// Disconnects a Google account and clears stored tokens.
-Future<void> disconnectGoogle({required FlutterSecureStorage storage}) async {
-  // Clear all Google-related secure storage
-  await storage.delete(key: 'google_profile_name');
-  await storage.delete(key: 'google_profile_photo');
-  await storage.delete(key: 'google_access_token');
-  // Google Sign-In can revoke tokens via the SDK
-}
-
-// ---------------------------------------------------------------------------
-// Token refresh and session management
-// ---------------------------------------------------------------------------
-
-/// Refreshes an expired access token using a refresh token.
-/// Returns the new access token, or throws on failure.
-Future<String?> refreshToken({
-  required String refreshToken,
-  required String clientId,
-  required String clientSecret, // Only for server-side; mobile uses PKCE refresh
-}) async {
-  // In a mobile PKCE flow, token refresh may require re-authorization
-  // or using the refresh token if the provider allows it from a mobile client
-  // For Spotify, refresh tokens can be exchanged for new access tokens
-  // using the same client configuration
-  throw UnsupportedError('Token refresh requires platform-specific implementation');
-}
-
-// ---------------------------------------------------------------------------
-// Disconnect and revocation
-// ---------------------------------------------------------------------------
-
-/// Disconnects a Spotify account and revokes its access.
-Future<void> disconnectSpotify({
-  required FlutterSecureStorage storage,
-}) async {
-  // Clear all Spotify-related secure storage
-  await storage.delete(key: 'spotify_access_token');
-  await storage.delete(key: 'spotify_refresh_token');
-  await storage.delete(key: 'spotify_display_name');
-  await storage.delete(key: 'spotify_avatar_url');
-  await storage.delete(key: 'spotify_last_sync');
-  // Note: Spotify API revocation would use the revocation endpoint
-  // https://developer.spotify.com/documentation/web-api-reference/#api-endpoint-delete-v1-me-tokenrevocation
+/// Reads the stored Google profile name, or returns null when disconnected.
+Future<String?> googleIsConnected({KeyValueStore? store}) async {
+  final target = store ?? SecureKeyValueStore();
+  final name = await target.read(AuthKeys.googleProfileName);
+  return name != null && name.isNotEmpty ? name : null;
 }

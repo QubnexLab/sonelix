@@ -81,7 +81,7 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 adb shell am start -W -n dev.ytmrs.ytm_mobile/.MainActivity
 ```
 
-The debug build uses the `.debug` application ID suffix, so it can coexist with a release build.
+The debug build uses the `.dev` application ID suffix, so it can coexist with a release build.
 
 ### Network security
 
@@ -89,7 +89,7 @@ The debug build uses the `.debug` application ID suffix, so it can coexist with 
 
 ## Updater
 
-The Android updater reads public GitHub Releases from `QubnexLab/sonelix`. It never asks for a token. See [docs/updater.md](docs/updater.md) for the release contract, channel selection and verification steps.
+The Android updater reads public GitHub Releases from `QubnexLab/sonelix-progress`. It never asks for a token. See [docs/updater.md](docs/updater.md) for the release contract, channel selection and verification steps.
 
 ## iOS
 
@@ -116,11 +116,26 @@ In the guest Library, **Open local audio** selects one or more audio files throu
 
 `MainActivity` extends `AudioServiceActivity`, so the service shares the app's FlutterEngine. A plain `FlutterActivity` makes audio_service spawn a second engine and run `main()` again, which duplicates the Rust worker.
 
-## Guest mode and privacy
+## Connected accounts, guest mode and privacy
 
-Mobile runs as a guest. The previous embedded sign-in exported browser session cookies and was not a supported account authorization flow. Startup deletes the legacy secure-storage entry and WebView cookies without restoring the session.
+Mobile runs in guest mode unless the listener connects a provider from **Settings → Connected accounts**. Guest browsing, playback, the local library, favorites, history and the queue stay in app-private storage and need no account. The previous embedded cookie-export sign-in was not a supported authorization flow; startup still deletes the legacy secure-storage entry and WebView cookies without restoring that session.
 
-Personalized account functionality requires an approved API and authorization flow; providing a password does not enable it. History, favorites, settings and queue state stay in app-private storage. There is no analytics or telemetry SDK.
+Account connections use official provider APIs only:
+
+- **Spotify** — OAuth 2.0 Authorization Code flow with PKCE. The consent page opens in the system browser and returns to `sonelix://oauth/spotify`. The app generates a fresh 512-bit verifier, SHA-256 S256 challenge and 256-bit `state` for every attempt, verifies the state before exchanging the code, refreshes tokens with the issued refresh token, and exchanges no client secret. Playlists are read with `playlist-read-private`, `playlist-read-collaborative`, `user-library-read`, `user-top-read` and `user-read-private`, following `next` links to the end. Spotify has no public revocation endpoint for PKCE clients, so disconnect removes the stored tokens and cached playlists.
+- **Google / YouTube Music** — Google Sign-In with the Web application client ID `345171866611-9nvg6gd9g18ohaorlp4qnrnplmf2or7t.apps.googleusercontent.com` as `serverClientId` and the read-only `https://www.googleapis.com/auth/youtube.readonly` scope. YouTube sync only issues `GET` requests to `playlists` and `playlistItems`, follows `nextPageToken` until the API stops returning one, restores the session at startup, retries once after a silent token refresh on HTTP 401, and revokes the grant with `disconnect()` when disconnecting or switching accounts.
+
+No OAuth client secret is embedded in the app. Tokens are kept in Android Keystore / iOS Keychain via `flutter_secure_storage`.
+
+Spotify needs a client ID at build time; nothing is committed:
+
+```powershell
+flutter build apk --release --dart-define=SONELIX_SPOTIFY_CLIENT_ID=<your spotify client id>
+```
+
+Register `sonelix://oauth/spotify` as a redirect URI in the Spotify Developer Dashboard. Without a client ID the Spotify card stays disabled with a clear "Spotify is not configured in this build" message; all other features keep working.
+
+There is no analytics or telemetry SDK.
 
 ## Tests
 

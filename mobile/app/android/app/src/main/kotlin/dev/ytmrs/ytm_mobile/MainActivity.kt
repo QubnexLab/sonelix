@@ -28,6 +28,8 @@ class MainActivity : AudioServiceActivity() {
     private var pending: MethodChannel.Result? = null
     private var channel: MethodChannel? = null
     private var updaterChannel: MethodChannel? = null
+    private var linksChannel: MethodChannel? = null
+    private var pendingOAuthLink: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -87,6 +89,36 @@ class MainActivity : AudioServiceActivity() {
             } catch (e: Exception) {
                 result.error("updater_error", e.message, null)
             }
+        }
+
+        // OAuth redirects arrive as sonelix://oauth/... VIEW intents. Buffer a
+        // cold-start link until Dart asks for it, and forward warm links.
+        val launchData = intent?.data
+        if (launchData != null && launchData.scheme == "sonelix") {
+            pendingOAuthLink = launchData.toString()
+        }
+        linksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.ytmrs/oauth_links")
+        linksChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInitialLink" -> {
+                    result.success(pendingOAuthLink)
+                    pendingOAuthLink = null
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val data = intent.data ?: return
+        if (data.scheme != "sonelix") return
+        val target = linksChannel
+        if (target != null) {
+            target.invokeMethod("onLink", data.toString())
+        } else {
+            pendingOAuthLink = data.toString()
         }
     }
 
@@ -289,6 +321,8 @@ class MainActivity : AudioServiceActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         channel?.setMethodCallHandler(null)
         updaterChannel?.setMethodCallHandler(null)
+        linksChannel?.setMethodCallHandler(null)
+        linksChannel = null
         pending?.error("activity_closed", null, null)
         pending = null
         super.cleanUpFlutterEngine(flutterEngine)

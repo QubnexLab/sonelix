@@ -8,6 +8,21 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Sonelix</string>
+	<!-- OAuth callbacks from the system browser (Spotify PKCE):
+	     sonelix://oauth/spotify?code=...&state=... -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>dev.ytmrs.ytm_mobile.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sonelix</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

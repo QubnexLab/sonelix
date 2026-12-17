@@ -2,7 +2,39 @@
 
 All notable changes to Sonelix are recorded here. Releases before 1.1.7 were internal development builds and were not distributed publicly.
 
-## 1.1.7 — 2026-12-15 (pre-release)
+## 1.3.0 – 2026-12-17 (pre-release)
+
+### Added
+
+- Connected accounts screen (Settings → Connected accounts) with a guest mode that keeps browsing, playback, the local library, favorites, history and settings working without any account.
+- Spotify OAuth 2.0 Authorization Code flow with PKCE: `Random.secure` 512-bit verifier, base64url SHA-256 S256 challenge without padding, 256-bit `state` with constant-time verification, system-browser consent, `sonelix://oauth/spotify` redirect handling on Android and iOS, real code exchange and refresh-token grants, secure token persistence, read-only paginated playlist sync and disconnect.
+- Google Sign-In using the project Web application client ID (`serverClientId`) and the read-only `youtube.readonly` scope: interactive and silent sign-in, session restoration, expiry handling with silent refresh and one retry after HTTP 401, account switching, disconnect with grant revocation, and read-only YouTube playlist sync that follows `nextPageToken` for both `playlists` and `playlistItems`.
+- Background auto-sync of YouTube playlists after startup or connect, with playlist and item counts cached for the account dashboard.
+- Unit tests for PKCE generation and state validation, token exchange/refresh, Spotify pagination, YouTube `nextPageToken` pagination, session restore/expiry/disconnect, and the Android deep-link listener.
+
+### Changed
+
+- Version bumped to `1.3.0+14`.
+- Account UI uses the official provider APIs only; the previous broken/placeholder account code and duplicate auth implementations were removed.
+- `url_launcher` added for system-browser OAuth consent.
+
+### Fixed
+
+- `flutter analyze` is clean (0 errors, 0 warnings, 0 infos): duplicate `_launchSpotifyAuth`/`refreshToken`/`disconnectSpotify`, missing HTTP imports, wrong relative imports, unawaited secure-storage reads, Google auth `Future` handling, invalid HTTP client calls and duplicate Material imports.
+- Updater checksum parsing (`SHA256SUMS.txt`): accepts UTF-8 (with or without BOM) and UTF-16 BOM manifests, rejects non-UTF-8 content with a clear non-retryable error, lists the APK names a manifest does contain when the expected file is missing, and keeps signature and checksum verification mandatory.
+- `mobile/build-release.ps1` writes `SHA256SUMS.txt` as UTF-8 without a BOM, `hash  filename` entries with two spaces and LF line endings, and fails if a BOM or CR is present.
+- Live `v1.2.0+13` release on `QubnexLab/sonelix-progress`: the broken 168-byte UTF-16 `SHA256SUMS.txt` asset was replaced with the corrected 82-byte manifest; the published APK was not modified and still matches the manifest.
+- Localization catalog regenerated as valid UTF-8.
+
+### Known limitations
+
+- Android 1.3.0 is prepared as a pre-release. It is not promoted to stable until an in-place update is qualified on a physical Android device.
+- Live Spotify sign-in requires the owner's Spotify client ID at build time (`--dart-define=SONELIX_SPOTIFY_CLIENT_ID=...`) and `sonelix://oauth/spotify` registered in the Spotify Developer Dashboard. Builds without a client ID show "Spotify is not configured in this build" and keep everything else working.
+- Live Google/YouTube consent and sync require an owner Google account on a device with Google Play services; the build itself embeds no client secret.
+- No signed iOS build is distributed; iOS requires macOS to build.
+- Provider playlist sync currently feeds the account dashboard (connection status, playlist/item counts, last sync). Playback queues remain catalog, local audio and guest-library based.
+
+## 1.1.7 – 2026-12-15 (pre-release)
 
 First public release.
 

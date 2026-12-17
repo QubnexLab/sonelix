@@ -12,15 +12,17 @@
   </p>
 
   <p>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;·&nbsp;
-    <a href="docs/install.md">Install</a> &nbsp;·&nbsp;
-    <a href="docs/features.md">Features</a> &nbsp;·&nbsp;
-    <a href="docs/updating.md">Updating</a> &nbsp;·&nbsp;
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;Â·&nbsp;
+    <a href="docs/install.md">Install</a> &nbsp;Â·&nbsp;
+    <a href="docs/features.md">Features</a> &nbsp;Â·&nbsp;
+    <a href="docs/updating.md">Updating</a> &nbsp;Â·&nbsp;
     <a href="mobile/README.md">Build from source</a>
   </p>
 </div>
 
-**[▶ Watch the Android demo · 6:38](https://qubnexlab.github.io/sonelix/#screenshots)**
+<p align="center">
+  <img src="docs/readme/sonelix/home.webp" alt="Sonelix Home showing recently played music, song mixes and the mini player" width="330">
+</p>
 
 Sonelix brings the music you already listen to on YouTube Music to a fast native Android app. It is built with Flutter for the interface and the same Rust engine that powers the [ytm-rs](https://github.com/grapedjuice/ytm-rs) desktop app, so browsing, playback and media controls do not depend on a web wrapper.
 
@@ -29,9 +31,15 @@ Sonelix runs as a guest. It browses the public YouTube Music catalog without a G
 > [!IMPORTANT]
 > Sonelix is an independent project. It is not affiliated with, endorsed by, or supported by Google or YouTube. Use of YouTube Music is subject to the provider's terms. See [Attribution](ATTRIBUTION.md).
 
-## App demo
+## Screenshots
 
-[Watch Sonelix in your browser](https://qubnexlab.github.io/sonelix/#screenshots) or [download the silent MP4](https://raw.githubusercontent.com/QubnexLab/sonelix/main/docs/sonelix-demo.mp4) (5.8 MiB).
+| Explore | Playlist | Now Playing queue |
+| :---: | :---: | :---: |
+| <img src="docs/readme/sonelix/explore.webp" alt="Explore" width="300"> | <img src="docs/readme/sonelix/artist.webp" alt="Playlist" width="300"> | <img src="docs/readme/sonelix/queue.webp" alt="Now Playing queue" width="300"> |
+
+| History | Light theme | Dark theme |
+| :---: | :---: | :---: |
+| <img src="docs/readme/sonelix/history.webp" alt="History" width="300"> | <img src="docs/readme/sonelix/themes.webp" alt="Light theme" width="300"> | <img src="docs/readme/sonelix/dark.webp" alt="Dark theme" width="300"> |
 
 ## Features
 

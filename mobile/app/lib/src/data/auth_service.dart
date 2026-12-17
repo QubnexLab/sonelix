@@ -1560,16 +1560,64 @@ class AuthService extends ChangeNotifier {
     _googleSyncError = null;
     notifyListeners();
     try {
-      final playlists = await _fetchYouTubePlaylists();
-      final itemsByPlaylist = <String, List<YouTubePlaylistItem>>{};
-      var totalItems = 0;
-      for (final playlist in playlists) {
+      final source = await _fetchYouTubePlaylists();
+      final pending = <String, List<YouTubePlaylistItem>>{};
+      final ids = <String>{};
+      for (final playlist in source) {
         if (generation != _googleGeneration) return null;
         final items = await _fetchYouTubePlaylistItems(playlist.id);
-        itemsByPlaylist[playlist.id] = List<YouTubePlaylistItem>.unmodifiable(
-          items,
+        pending[playlist.id] = items;
+        ids.addAll(items.map((item) => item.videoId).where((id) => id.isNotEmpty));
+      }
+
+      // YouTube mixes courses and music in the same channel. Classify each
+      // distinct ID once, using only the Music category (10), not title text.
+      final unique = ids.toList();
+      final music = <String>{};
+      for (var i = 0; i < unique.length; i += 50) {
+        if (generation != _googleGeneration) return null;
+        final batch = unique.sublist(i, i + 50 < unique.length ? i + 50 : unique.length);
+        final page = await _youtubeGet(Uri.https(
+          'www.googleapis.com',
+          '/youtube/v3/videos',
+          <String, String>{
+            'part': 'snippet',
+            'fields': 'items(id,snippet(categoryId))',
+            'id': batch.join(','),
+          },
+        ));
+        if (generation != _googleGeneration) return null;
+        final rows = page['items'];
+        if (rows is! List) {
+          throw const AuthException('Could not check YouTube music categories.');
+        }
+        for (final row in rows) {
+          if (row is! Map) continue;
+          final snippet = row['snippet'];
+          final id = row['id'];
+          if (id is String && snippet is Map && snippet['categoryId'] == '10') {
+            music.add(id);
+          }
+        }
+      }
+
+      final playlists = <YouTubePlaylist>[];
+      final itemsByPlaylist = <String, List<YouTubePlaylistItem>>{};
+      var totalItems = 0;
+      for (final playlist in source) {
+        final tracks = List<YouTubePlaylistItem>.unmodifiable(
+          pending[playlist.id]!.where((item) => music.contains(item.videoId)),
         );
-        totalItems += items.length;
+        if (tracks.isEmpty) continue;
+        playlists.add(YouTubePlaylist(
+          id: playlist.id,
+          title: playlist.title,
+          itemCount: tracks.length,
+          description: playlist.description,
+          thumbnailUrl: tracks.first.thumbnailUrl,
+        ));
+        itemsByPlaylist[playlist.id] = tracks;
+        totalItems += tracks.length;
       }
       final now = _now();
       if (generation != _googleGeneration) return null;

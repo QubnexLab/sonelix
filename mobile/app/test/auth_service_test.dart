@@ -868,6 +868,14 @@ void main() {
             200,
           );
         }
+        if (request.url.path == '/youtube/v3/videos') {
+          return http.Response(jsonEncode({
+            'items': [
+              for (final id in request.url.queryParameters['id']!.split(','))
+                {'id': id, 'snippet': {'categoryId': '10'}},
+            ],
+          }), 200);
+        }
         if (request.url.path == '/youtube/v3/playlistItems') {
           final playlistId = request.url.queryParameters['playlistId'];
           final token = request.url.queryParameters['pageToken'];

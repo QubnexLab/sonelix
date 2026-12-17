@@ -56,7 +56,13 @@ void main() {
       AuthService(
         store: store,
         googleSignInFactory: _SignIn.new,
-        httpClientFactory: () => MockClient(get),
+        httpClientFactory: () => MockClient((r) async {
+          if (!r.url.path.endsWith('/videos')) return get(r);
+          return http.Response(
+            '{"items":[{"id":"v","snippet":{"categoryId":"10"}},{"id":"course","snippet":{"categoryId":"27"}}]}',
+            200,
+          );
+        }),
       );
 
   testWidgets(
@@ -150,10 +156,13 @@ void main() {
           final id = r.headers['Authorization'] == 'Bearer second'
               ? 'new'
               : 'old';
+          if (r.url.path.endsWith('/videos')) {
+            return http.Response('{"items":[{"id":"$id","snippet":{"categoryId":"10"}}]}', 200);
+          }
           return http.Response(
             r.url.path.endsWith('/playlists')
                 ? '{"items":[{"id":"$id"}]}'
-                : '{"items":[]}',
+                : '{"items":[{"snippet":{"title":"Song","resourceId":{"videoId":"$id"}}}]}',
             200,
           );
         }),
@@ -171,6 +180,29 @@ void main() {
       expect(store.values[AuthKeys.googleEmail], 'second@example.org');
     },
   );
+
+  test('hide courses and count only music in mixed playlists', () async {
+    final auth = service((r) async {
+      if (r.url.path.endsWith('/playlists')) {
+        return http.Response('{"items":[{"id":"learn"},{"id":"mix"}]}', 200);
+      }
+      final mixed = r.url.queryParameters['playlistId'] == 'mix';
+      return http.Response(jsonEncode({
+        'items': [
+          for (final id in ['course', if (mixed) 'v', 'unavailable'])
+            {'snippet': {'title': id, 'resourceId': {'videoId': id}}},
+        ],
+      }), 200);
+    });
+    await auth.initialize();
+    await waitFor(() => !auth.syncingGoogle);
+    expect(auth.youtubePlaylists.single.id, 'mix');
+    expect(auth.youtubePlaylists.single.itemCount, 1);
+    expect(auth.youtubeItemsFor('mix').single.videoId, 'v');
+    expect(auth.youtubeItemsFor('learn'), isEmpty);
+    expect(auth.lastGoogleSummary!.trackCount, 1);
+    expect(store.values[AuthKeys.googlePlaylistsJson], isNot(contains('learn')));
+  });
 
   test('playlist 26 has individual tracks too', () async {
     final auth = service(
@@ -218,7 +250,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('quota exceeded'), findsNothing);
       expect(
-        find.text('No playlists found on this YouTube channel.'),
+        find.text('No music found in your own YouTube playlists.'),
         findsOneWidget,
       );
       expect(find.text('No playlists on this device yet.'), findsOneWidget);

@@ -153,7 +153,7 @@ class ConnectedAccountsDashboard extends StatelessWidget {
           details.write('\n${tr(context, 'mobile-youtube-empty')}');
         }
         details.write(
-          ' · ${summary.playlistCount} playlists, ${summary.trackCount} items',
+          ' · ${summary.playlistCount} playlists, ${summary.trackCount} tracks',
         );
       }
       if (auth.googleLastSync != null) {
@@ -161,7 +161,7 @@ class ConnectedAccountsDashboard extends StatelessWidget {
       }
     } else {
       details.write(
-        'Not connected — link Google to sync YouTube playlists read-only. '
+        'Not connected — link Google to sync music from your YouTube playlists read-only. '
         'No YouTube data is modified.',
       );
     }
@@ -195,7 +195,7 @@ class ConnectedAccountsDashboard extends StatelessWidget {
                 : () => _runAction(
                     context,
                     () => auth.syncYouTubePlaylists(),
-                    successMessage: 'YouTube playlists synced.',
+                    successMessage: 'Music playlists synced.',
                   ),
             icon: auth.syncingGoogle
                 ? const _SmallSpinner()

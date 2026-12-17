@@ -36,7 +36,8 @@ $Sysroot = Join-Path $Prebuilt 'sysroot'
 if (-not (Test-Path $Bin)) { throw "NDK toolchain not found at $Bin. Set ANDROID_NDK_HOME." }
 
 # bindgen (rquickjs) needs libclang and the target sysroot.
-$env:LIBCLANG_PATH = $Bin
+if (-not $env:LIBCLANG_PATH) { $env:LIBCLANG_PATH = $Bin }
+$resourceDir = (& "$Bin\clang.exe" -print-resource-dir) -replace '\\', '/'
 $env:PATH = "$Bin;$env:PATH"
 if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = '2' }
 
@@ -68,7 +69,7 @@ foreach ($t in $Targets) {
     # bindgen parses these like a shell: backslashes would be eaten, so use
     # forward slashes in every path passed to clang here.
     $sysrootClang = $Sysroot -replace '\\', '/'
-    Set-Item -Path "Env:BINDGEN_EXTRA_CLANG_ARGS_$underscored" -Value "--target=$($t.Clang)$Api --sysroot=$sysrootClang"
+    Set-Item -Path "Env:BINDGEN_EXTRA_CLANG_ARGS_$underscored" -Value "--target=$($t.Clang)$Api --sysroot=`"$sysrootClang`" -resource-dir=`"$resourceDir`""
 
     Write-Host "==> Building $triple ($Profile)"
     $args = @('build', '--locked', '--manifest-path', "$PSScriptRoot\Cargo.toml", '--target', $triple)

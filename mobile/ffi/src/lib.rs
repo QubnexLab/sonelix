@@ -41,21 +41,9 @@ fn runtime() -> Result<&'static tokio::runtime::Runtime> {
     RUNTIME.get().ok_or_else(|| anyhow!("the engine runtime could not be started"))
 }
 
-fn init_logging() {
-    #[cfg(target_os = "android")]
-    {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            android_logger::init_once(
-                android_logger::Config::default().with_max_level(log::LevelFilter::Debug),
-            );
-        });
-    }
-}
-
+// Requests, results and nested errors may contain cookies or signed URLs.
+// Keep the engine boundary out of Android's shared diagnostic logs.
 fn dispatch(request: &str) -> String {
-    init_logging();
-    log::debug!("ytm_ffi: dispatch request: {}", request);
     let result = serde_json::from_str::<Value>(request)
         .map_err(anyhow::Error::from)
         .and_then(|request| {
@@ -66,21 +54,17 @@ fn dispatch(request: &str) -> String {
             let params = request.get("params").cloned().unwrap_or(Value::Null);
             call(method, &params)
         });
-    let response = match result {
+    match result {
         Ok(data) => json!({"ok": true, "data": data}).to_string(),
         Err(error) => {
             let err_str = format!("{error:#}");
-            log::debug!("ytm_ffi: dispatch error: {}", err_str);
             json!({"ok": false, "error": err_str}).to_string()
         }
-    };
-    log::debug!("ytm_ffi: dispatch response: {}", response);
-    response
+    }
 }
 
 fn call(method: &str, p: &Value) -> Result<Value> {
-    log::debug!("ytm_ffi: call method={}, params={}", method, p);
-    let result = match method {
+    match method {
         "ping" => Ok(json!({"pong": true, "version": env!("CARGO_PKG_VERSION")})),
 
         // Engine and settings.
@@ -195,9 +179,7 @@ fn call(method: &str, p: &Value) -> Result<Value> {
         "playlistMore" => Ok(payload(runtime()?.block_on(api::playlist_more(arg_str(p, "token")?, arg_bool(p, "auth")?))?)),
 
         other => Err(anyhow!("unknown engine method `{other}`")),
-    };
-    log::debug!("ytm_ffi: call result: {:?}", result);
-    result
+    }
 }
 
 /// A method's DTO already is JSON; fall back to a string for plain-text payloads.

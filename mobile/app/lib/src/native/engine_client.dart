@@ -179,7 +179,7 @@ class EngineClient {
         completer.completeError(error);
       }
     }
-    if (kDebugMode) debugPrint('EngineClient: $error');
+    if (kDebugMode) debugPrint('EngineClient: ${error.runtimeType}');
   }
 
   void dispose() {

@@ -588,7 +588,7 @@ class PlayerController extends ChangeNotifier implements NowPlayingController {
     unawaited(_restoreAudioSettings().timeout(const Duration(seconds: 5), onTimeout: () {
       debugPrint('[ytm_audio] restoreAudioSettings timeout');
     }).catchError((Object e) {
-      debugPrint('[ytm_audio] restoreAudioSettings error: $e');
+      debugPrint('[ytm_audio] restoreAudioSettings error: ${e.runtimeType}');
     }));
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());

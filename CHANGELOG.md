@@ -2,6 +2,11 @@
 
 All notable changes to Sonelix are recorded here. Releases before 1.1.7 were internal development builds and were not distributed publicly.
 
+## 1.3.1+15 (unreleased)
+
+- Expand synced YouTube playlists to see tracks separately from local playlists. Discard pending sync results when switching accounts or disconnecting.
+- Verify cached Android updates again before opening the installer. Remove native request and response logs and unused boot and notification permissions.
+
 ## 1.3.0 – 2026-12-17 (pre-release)
 
 ### Added
@@ -29,7 +34,7 @@ All notable changes to Sonelix are recorded here. Releases before 1.1.7 were int
 ### Known limitations
 
 - Android 1.3.0 is prepared as a pre-release. It is not promoted to stable until an in-place update is qualified on a physical Android device.
-- Live Spotify sign-in requires the owner's Spotify client ID at build time (`--dart-define=SONELIX_SPOTIFY_CLIENT_ID=...`) and `sonelix://oauth/spotify` registered in the Spotify Developer Dashboard. Builds without a client ID show "Spotify is not configured in this build" and keep everything else working.
+- Spotify builds include the registered public client ID. Personal access requires Premium for the app owner and is limited to the owner and up to five invited users. Playlist and saved-track reads still require live consent.
 - Live Google/YouTube consent and sync require an owner Google account on a device with Google Play services; the build itself embeds no client secret.
 - No signed iOS build is distributed; iOS requires macOS to build.
 - Provider playlist sync currently feeds the account dashboard (connection status, playlist/item counts, last sync). Playback queues remain catalog, local audio and guest-library based.

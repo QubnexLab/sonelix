@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../data/auth_controller.dart';
 import '../../../data/auth_service.dart';
+import '../../../localization/labels.dart';
 
 /// Dashboard cards bound to [AuthService] and [AuthController].
 class ConnectedAccountsDashboard extends StatelessWidget {
@@ -71,18 +72,21 @@ class ConnectedAccountsDashboard extends StatelessWidget {
       details.write('Connected as $name');
       final summary = auth.lastSpotifySummary;
       if (summary != null) {
+        if (summary.playlistCount == 0 && auth.spotifySyncError == null) {
+          details.write('\n${tr(context, 'mobile-spotify-empty')}');
+        }
         details.write(
           ' · ${summary.playlistCount} playlists, ${summary.trackCount} tracks',
         );
+        if (summary.savedTrackCount != null) {
+          details.write(' · ${tr(context, 'mobile-spotify-saved')}: ${summary.savedTrackCount}');
+        }
       }
       if (auth.spotifyLastSync != null) {
         details.write(' · Last sync ${_formatTimestamp(auth.spotifyLastSync)}');
       }
     } else {
-      details.write(
-        'Not connected — link Spotify to sync playlists read-only. '
-        'Only playlist data is requested.',
-      );
+      details.write(tr(context, 'mobile-spotify-connect'));
     }
     if (auth.spotifySyncError != null) {
       details.write('\n${auth.spotifySyncError}');
@@ -145,6 +149,9 @@ class ConnectedAccountsDashboard extends StatelessWidget {
       details.write('Connected as $name');
       final summary = auth.lastGoogleSummary;
       if (summary != null) {
+        if (summary.playlistCount == 0 && auth.googleSyncError == null) {
+          details.write('\n${tr(context, 'mobile-youtube-empty')}');
+        }
         details.write(
           ' · ${summary.playlistCount} playlists, ${summary.trackCount} items',
         );
@@ -212,7 +219,7 @@ class ConnectedAccountsDashboard extends StatelessWidget {
                 : () => _runAction(
                     context,
                     auth.disconnectGoogle,
-                    successMessage: 'Google account disconnected and revoked.',
+                    successMessage: tr(context, 'mobile-google-disconnected'),
                   ),
             icon: const Icon(Icons.link_off, size: 18),
             label: const Text('Disconnect'),

@@ -38,20 +38,17 @@ const String kGoogleWebClientId =
 /// Info.plist. It must also be listed in the Spotify Developer Dashboard.
 const String kSpotifyRedirectUri = 'sonelix://oauth/spotify';
 
-/// Build-time Spotify client ID. Set with
-/// `--dart-define=SONELIX_SPOTIFY_CLIENT_ID=<client id>`; never commit one.
+/// Public PKCE app identifier. Direct Flutter invocations use the same
+/// registration as the scripts that pass --dart-define-from-file=spotify.json.
 const String kSpotifyClientId = String.fromEnvironment(
   'SONELIX_SPOTIFY_CLIENT_ID',
-  defaultValue: '',
+  defaultValue: '137bab1a52d24bb9b31f440020638c62',
 );
 
 /// Read-only Spotify scopes used for playlist sync.
 const List<String> kSpotifyScopes = <String>[
   'playlist-read-private',
-  'playlist-read-collaborative',
   'user-library-read',
-  'user-top-read',
-  'user-read-private',
 ];
 
 /// Read-only Google scopes. `youtube.force-ssl` is deliberately absent.
@@ -412,11 +409,13 @@ class SpotifyPlaylist {
 
 class SpotifySyncSummary {
   const SpotifySyncSummary({
+    this.savedTrackCount,
     required this.playlistCount,
     required this.trackCount,
     required this.syncedAt,
   });
 
+  final int? savedTrackCount;
   final int playlistCount;
   final int trackCount;
   final DateTime syncedAt;
@@ -547,7 +546,7 @@ List<SpotifyPlaylist> parseSpotifyPlaylistsPage(Map<String, dynamic> json) {
     final id = item['id'];
     if (id is! String || id.isEmpty) continue;
     var trackCount = 0;
-    final tracks = item['tracks'];
+    final tracks = item['items'] ?? item['tracks'];
     if (tracks is Map && tracks['total'] is num) {
       trackCount = (tracks['total'] as num).toInt();
     }
@@ -733,7 +732,20 @@ class AuthService extends ChangeNotifier {
   String? _spotifySyncError;
   String? _googleSyncError;
   bool _syncingSpotify = false;
+  int _spotifyGeneration = 0;
   bool _syncingGoogle = false;
+  int _googleGeneration = 0;
+  Future<void> _googleWrites = Future<void>.value();
+
+  // Serialize writes and cleanup so a disconnect always wins over an
+  // in-flight secure-storage write from the previous account.
+  Future<void> _writeGoogle(int generation, Future<void> Function() write) {
+    final next = _googleWrites.then((_) async {
+      if (generation == _googleGeneration) await write();
+    });
+    _googleWrites = next.catchError((Object _) {});
+    return next;
+  }
 
   /// Whether stored sessions have been restored once.
   bool get initialized => _initialized;
@@ -788,25 +800,30 @@ class AuthService extends ChangeNotifier {
   // -------------------------------------------------------------------------
   // Lifecycle
 
-  /// Restores secure-storage sessions and starts a background YouTube sync
-  /// when a Google account is already connected.
+  /// Restore each provider and refresh its dashboard in the background.
   Future<void> initialize() async {
     if (_initialized || _busy) return;
     _busy = true;
     notifyListeners();
     try {
       _spotify = await _restoreSpotifySession();
-      _google = await _restoreGoogleSession();
+      final generation = _googleGeneration;
+      final restored = await _restoreGoogleSession();
+      if (generation == _googleGeneration) _google = restored;
       _spotifyLastSync = _parseDate(
         await _store.read(AuthKeys.spotifyLastSync),
       );
-      _googleLastSync = _parseDate(await _store.read(AuthKeys.googleLastSync));
+      final lastSync = await _store.read(AuthKeys.googleLastSync);
+      if (generation == _googleGeneration) _googleLastSync = _parseDate(lastSync);
     } catch (_) {
       _error = 'Could not restore connected accounts.';
     } finally {
       _initialized = true;
       _busy = false;
       notifyListeners();
+    }
+    if (_spotify != null) {
+      unawaited(syncSpotifyPlaylists(rethrowErrors: false));
     }
     if (_google != null) {
       unawaited(syncYouTubePlaylists(rethrowErrors: false));
@@ -825,8 +842,7 @@ class AuthService extends ChangeNotifier {
   Future<SpotifySession> connectSpotify() async {
     if (spotifyClientId.isEmpty) {
       throw const AuthException(
-        'Spotify is not configured in this build. '
-        'Build with --dart-define=SONELIX_SPOTIFY_CLIENT_ID=<client id>.',
+        'Spotify is unavailable in this build.',
         code: 'not_configured',
       );
     }
@@ -851,10 +867,11 @@ class AuthService extends ChangeNotifier {
         pkce: pkce,
       );
       final redirectFuture = _awaitRedirect(
-        matches: (uri) =>
-            uri.scheme == 'sonelix' &&
-            uri.host == 'oauth' &&
-            uri.path == '/spotify',
+        matches: (uri) => uri.scheme == 'sonelix' &&
+            uri.authority == 'oauth' && uri.path == '/spotify' &&
+            !uri.hasFragment && constantTimeEquals(
+              uri.queryParameters['state'] ?? '', pkce.state,
+            ),
         timeout: const Duration(minutes: 5),
       );
       final opened = await _openBrowser(authorizeUri);
@@ -872,6 +889,13 @@ class AuthService extends ChangeNotifier {
         );
       }
       final params = redirect.queryParameters;
+      if (redirect.queryParametersAll.values.any((values) => values.length != 1) ||
+          !constantTimeEquals(params['state'] ?? '', pkce.state)) {
+        throw const AuthException(
+          'Spotify sign-in was rejected because the security state did not match.',
+          code: 'state_mismatch',
+        );
+      }
       final providerError = params['error'];
       if (providerError != null && providerError.isNotEmpty) {
         final description = params['error_description'];
@@ -880,12 +904,6 @@ class AuthService extends ChangeNotifier {
               ? 'Spotify sign-in failed: $description'
               : 'Spotify sign-in was declined ($providerError).',
           code: providerError,
-        );
-      }
-      if (!constantTimeEquals(params['state'] ?? '', pkce.state)) {
-        throw const AuthException(
-          'Spotify sign-in was rejected because the security state did not match.',
-          code: 'state_mismatch',
         );
       }
       final code = params['code'];
@@ -917,6 +935,9 @@ class AuthService extends ChangeNotifier {
               'Accept': 'application/json',
             },
           );
+          if (profileResponse.statusCode == 403 || profileResponse.statusCode == 429) {
+            _decodeSpotifyResponse(profileResponse);
+          }
           if (profileResponse.statusCode == 200) {
             final decoded = jsonDecode(profileResponse.body);
             if (decoded is Map<String, dynamic>) {
@@ -928,6 +949,8 @@ class AuthService extends ChangeNotifier {
               }
             }
           }
+        } on AuthException {
+          rethrow;
         } on Exception {
           // Profile details are optional; the tokens remain usable without them.
         }
@@ -957,7 +980,7 @@ class AuthService extends ChangeNotifier {
       _error = e.message;
       rethrow;
     } catch (e) {
-      _error = 'Spotify sign-in failed: $e';
+      _error = 'Spotify sign-in failed. Check your browser and connection and try again.';
       throw AuthException(_error!);
     } finally {
       _setBusy(false, null);
@@ -994,7 +1017,7 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<String> _ensureValidSpotifyAccessToken() async {
+  Future<String> _ensureValidSpotifyAccessToken({bool force = false}) async {
     final current = _spotify;
     if (current == null) {
       throw const AuthException(
@@ -1002,8 +1025,11 @@ class AuthService extends ChangeNotifier {
         code: 'not_connected',
       );
     }
-    if (!current.isExpiredAt(_now())) return current.accessToken;
+    if (!force && !current.isExpiredAt(_now())) return current.accessToken;
     final refreshed = await _refreshSpotifySession(current);
+    if (!identical(_spotify, current)) {
+      throw const AuthException('Spotify account changed.');
+    }
     _spotify = refreshed;
     await _saveSpotifySession(refreshed);
     notifyListeners();
@@ -1033,6 +1059,10 @@ class AuthService extends ChangeNotifier {
     Uri uri,
     String accessToken,
   ) async {
+    if (uri.scheme != 'https' || uri.authority != 'api.spotify.com' ||
+        !const ['/v1/me/playlists', '/v1/me/tracks'].contains(uri.path)) {
+      throw const AuthException('Invalid Spotify page address.');
+    }
     final response = await client.get(
       uri,
       headers: <String, String>{
@@ -1040,9 +1070,13 @@ class AuthService extends ChangeNotifier {
         'Accept': 'application/json',
       },
     );
+    return _decodeSpotifyResponse(response);
+  }
+
+  Map<String, dynamic> _decodeSpotifyResponse(http.Response response) {
     Map<String, dynamic>? json;
     try {
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) json = decoded;
     } on FormatException {
       json = null;
@@ -1066,10 +1100,24 @@ class AuthService extends ChangeNotifier {
         detail = error['message'] as String;
       }
     }
-    if (response.statusCode == 403) {
+    final error = json?['error'];
+    final reason = error is Map ? error['reason'] : null;
+    if (response.statusCode == 429) {
+      final seconds = int.tryParse(response.headers['retry-after'] ?? '');
+      final limit = reason == 'QUOTA_EXCEEDED' ? 'app quota' : 'rate limit';
       throw AuthException(
-        'Spotify refused the request${detail == null ? '' : ': $detail'}. '
-        'Check the granted scopes.',
+        'Spotify $limit reached. Try again ${seconds == null ? 'later' : 'in $seconds seconds'}.',
+        code: 'limited',
+      );
+    }
+    if (response.statusCode == 403) {
+      final message = detail?.toLowerCase() ?? '';
+      throw AuthException(
+        reason == 'PREMIUM_REQUIRED' || message.contains('premium')
+            ? 'Spotify requires Premium for this request. On the Personal tier, the app owner needs active Premium.'
+            : message.contains('scope')
+            ? 'Disconnect Spotify and reconnect to grant read access to playlists and saved tracks.'
+            : 'Spotify denied access. Personal apps require an owner with Premium and only allow the owner and up to five invited users. Check your invitation and permissions.',
         code: 'forbidden',
       );
     }
@@ -1148,18 +1196,47 @@ class AuthService extends ChangeNotifier {
       return null;
     }
     if (_syncingSpotify) return _lastSpotifySummary;
+    final generation = _spotifyGeneration;
     _syncingSpotify = true;
     _spotifySyncError = null;
     notifyListeners();
     try {
-      final accessToken = await _ensureValidSpotifyAccessToken();
-      final playlists = await _fetchSpotifyPlaylists(accessToken);
+      Future<(List<SpotifyPlaylist>, int?)> readLibrary(String token) async {
+        final playlists = await _fetchSpotifyPlaylists(token);
+        if (generation != _spotifyGeneration ||
+            _spotify?.scopes.contains('user-library-read') != true) {
+          return (playlists, null);
+        }
+        final client = _newHttpClient();
+        try {
+          final saved = await _spotifyGetJson(client,
+              Uri.https('api.spotify.com', '/v1/me/tracks', {'limit': '1'}), token);
+          final total = saved['total'];
+          if (total is! int || total < 0) {
+            throw const AuthException('Spotify did not return a saved track count.');
+          }
+          return (playlists, total);
+        } finally {
+          client.close();
+        }
+      }
+      late final (List<SpotifyPlaylist>, int?) library;
+      try {
+        library = await readLibrary(await _ensureValidSpotifyAccessToken());
+      } on AuthException catch (e) {
+        if (generation != _spotifyGeneration) return null;
+        if (e.code != 'unauthorized') rethrow;
+        library = await readLibrary(await _ensureValidSpotifyAccessToken(force: true));
+      }
+      if (generation != _spotifyGeneration) return null;
+      final (playlists, savedCount) = library;
       final now = _now();
       final trackCount = playlists.fold<int>(
         0,
         (sum, playlist) => sum + playlist.trackCount,
       );
       final summary = SpotifySyncSummary(
+        savedTrackCount: savedCount,
         playlistCount: playlists.length,
         trackCount: trackCount,
         syncedAt: now,
@@ -1178,6 +1255,7 @@ class AuthService extends ChangeNotifier {
       await _store.write(AuthKeys.spotifyTrackCount, '$trackCount');
       return summary;
     } on AuthException catch (e) {
+      if (generation != _spotifyGeneration) return null;
       _spotifySyncError = e.message;
       _error = e.message;
       if (e.code == 'invalid_grant' || e.code == 'unauthorized') {
@@ -1190,13 +1268,16 @@ class AuthService extends ChangeNotifier {
       if (rethrowErrors) rethrow;
       return null;
     } catch (e) {
-      _spotifySyncError = 'Spotify playlist sync failed: $e';
+      if (generation != _spotifyGeneration) return null;
+      _spotifySyncError = 'Spotify sync failed. Check your connection and try again.';
       _error = _spotifySyncError;
       if (rethrowErrors) throw AuthException(_spotifySyncError!);
       return null;
     } finally {
-      _syncingSpotify = false;
-      notifyListeners();
+      if (generation == _spotifyGeneration) {
+        _syncingSpotify = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -1222,8 +1303,11 @@ class AuthService extends ChangeNotifier {
   /// Spotify has no public token-revocation endpoint for public PKCE clients;
   /// removing the refresh token locally ends the app's access.
   Future<void> disconnectSpotify() async {
-    await _clearSpotifyStorage();
+    _spotifyGeneration++;
+    _syncingSpotify = false;
+    if (_error == _spotifySyncError) _error = null;
     _spotify = null;
+    await _clearSpotifyStorage();
     _spotifyPlaylists = const <SpotifyPlaylist>[];
     _spotifyLastSync = null;
     _lastSpotifySummary = null;
@@ -1248,11 +1332,15 @@ class AuthService extends ChangeNotifier {
         code: 'busy',
       );
     }
+    final generation = _googleGeneration;
     _setBusy(true, 'google');
     try {
       final account = await _googleSignIn.signIn();
-      if (account == null) throw const AuthCancelledException();
+      if (account == null || generation != _googleGeneration) {
+        throw const AuthCancelledException();
+      }
       final session = await _sessionFromGoogleAccount(account);
+      if (generation != _googleGeneration) throw const AuthCancelledException();
       _google = session;
       _googleSyncError = null;
       _error = null;
@@ -1261,21 +1349,22 @@ class AuthService extends ChangeNotifier {
       if (e is! AuthCancelledException) _error = e.message;
       rethrow;
     } catch (e) {
+      if (generation != _googleGeneration) throw const AuthCancelledException();
       _error = _googleErrorText(e);
       throw AuthException(_error!);
     } finally {
-      _setBusy(false, null);
+      if (generation == _googleGeneration) _setBusy(false, null);
     }
   }
 
   String _googleErrorText(Object error) {
-    final text = error.toString().replaceFirst('PlatformException(', '');
-    return 'Google sign-in failed: $text';
+    return 'Google sign-in failed. Check your connection and Google Play services, then try again.';
   }
 
   Future<GoogleSession> _sessionFromGoogleAccount(
     GoogleSignInAccount account,
   ) async {
+    final generation = _googleGeneration;
     final authentication = await account.authentication;
     final accessToken = authentication.accessToken;
     if (accessToken == null || accessToken.isEmpty) {
@@ -1295,7 +1384,10 @@ class AuthService extends ChangeNotifier {
       email: account.email,
       photoUrl: account.photoUrl,
     );
-    await _saveGoogleSession(session);
+    await _writeGoogle(generation, () => _saveGoogleSession(session));
+    if (generation != _googleGeneration) {
+      throw const AuthCancelledException();
+    }
     return session;
   }
 
@@ -1314,11 +1406,15 @@ class AuthService extends ChangeNotifier {
     }
     GoogleSignInAccount? account;
     try {
-      account = await _googleSignIn.signInSilently(suppressErrors: false);
+      account = await _googleSignIn.signInSilently(
+        suppressErrors: false,
+        reAuthenticate: forceRefresh,
+      );
     } catch (_) {
       account = null;
     }
-    if (account == null) {
+    if (!identical(_google, current)) throw const AuthCancelledException();
+    if (account == null || (current.email != null && current.email != account.email)) {
       throw const AuthException(
         'Google session expired. Reconnect your account.',
         code: 'unauthorized',
@@ -1331,6 +1427,7 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _youtubeGet(Uri uri) async {
+    final generation = _googleGeneration;
     final token = await _ensureValidGoogleAccessToken();
     final client = _newHttpClient();
     try {
@@ -1341,6 +1438,7 @@ class AuthService extends ChangeNotifier {
           'Accept': 'application/json',
         },
       );
+      if (generation != _googleGeneration) throw const AuthCancelledException();
       if (response.statusCode == 401) {
         // The token was rejected mid-session: force one silent refresh + retry.
         final refreshed = await _ensureValidGoogleAccessToken(
@@ -1353,6 +1451,7 @@ class AuthService extends ChangeNotifier {
             'Accept': 'application/json',
           },
         );
+        if (generation != _googleGeneration) throw const AuthCancelledException();
         return _decodeYouTubeResponse(retry);
       }
       return _decodeYouTubeResponse(response);
@@ -1364,7 +1463,7 @@ class AuthService extends ChangeNotifier {
   Map<String, dynamic> _decodeYouTubeResponse(http.Response response) {
     Map<String, dynamic>? json;
     try {
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) json = decoded;
     } on FormatException {
       json = null;
@@ -1455,6 +1554,8 @@ class AuthService extends ChangeNotifier {
       return null;
     }
     if (_syncingGoogle) return _lastGoogleSummary;
+    final generation = _googleGeneration;
+    if (_error == _googleSyncError) _error = null;
     _syncingGoogle = true;
     _googleSyncError = null;
     notifyListeners();
@@ -1462,9 +1563,8 @@ class AuthService extends ChangeNotifier {
       final playlists = await _fetchYouTubePlaylists();
       final itemsByPlaylist = <String, List<YouTubePlaylistItem>>{};
       var totalItems = 0;
-      // Sync items for the first playlists so nextPageToken pagination is
-      // exercised for both endpoints while staying inside the API quota.
-      for (final playlist in playlists.take(25)) {
+      for (final playlist in playlists) {
+        if (generation != _googleGeneration) return null;
         final items = await _fetchYouTubePlaylistItems(playlist.id);
         itemsByPlaylist[playlist.id] = List<YouTubePlaylistItem>.unmodifiable(
           items,
@@ -1472,6 +1572,7 @@ class AuthService extends ChangeNotifier {
         totalItems += items.length;
       }
       final now = _now();
+      if (generation != _googleGeneration) return null;
       final summary = YouTubeSyncSummary(
         playlistCount: playlists.length,
         trackCount: totalItems,
@@ -1483,35 +1584,34 @@ class AuthService extends ChangeNotifier {
           Map<String, List<YouTubePlaylistItem>>.unmodifiable(itemsByPlaylist);
       _googleLastSync = now;
       _lastGoogleSummary = summary;
-      await _store.write(
-        AuthKeys.googleLastSync,
-        now.toUtc().toIso8601String(),
-      );
-      await _store.write(
-        AuthKeys.googlePlaylistCount,
-        '${playlists.length}',
-      );
-      await _store.write(AuthKeys.googleTrackCount, '$totalItems');
-      await _store.write(
-        AuthKeys.googlePlaylistsJson,
-        jsonEncode(
-          playlists.take(50).map((playlist) => playlist.toJson()).toList(),
-        ),
-      );
+      await _writeGoogle(generation, () async {
+        await _store.write(AuthKeys.googleLastSync, now.toUtc().toIso8601String());
+        await _store.write(AuthKeys.googlePlaylistCount, '${playlists.length}');
+        await _store.write(AuthKeys.googleTrackCount, '$totalItems');
+        await _store.write(
+          AuthKeys.googlePlaylistsJson,
+          jsonEncode(playlists.take(50).map((playlist) => playlist.toJson()).toList()),
+        );
+      });
+      if (generation != _googleGeneration) return null;
       return summary;
     } on AuthException catch (e) {
+      if (generation != _googleGeneration) return null;
       _googleSyncError = e.message;
       _error = e.message;
       if (rethrowErrors) rethrow;
       return null;
     } catch (e) {
-      _googleSyncError = 'YouTube playlist sync failed: $e';
+      if (generation != _googleGeneration) return null;
+      _googleSyncError = 'YouTube sync failed. Check your connection and try again.';
       _error = _googleSyncError;
       if (rethrowErrors) throw AuthException(_googleSyncError!);
       return null;
     } finally {
-      _syncingGoogle = false;
-      notifyListeners();
+      if (generation == _googleGeneration) {
+        _syncingGoogle = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -1536,6 +1636,7 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<GoogleSession?> _restoreGoogleSession() async {
+    final generation = _googleGeneration;
     final accessToken = await _store.read(AuthKeys.googleAccessToken);
     if (accessToken == null || accessToken.isEmpty) return null;
     final session = GoogleSession(
@@ -1551,7 +1652,10 @@ class AuthService extends ChangeNotifier {
     if (!session.isExpiredAt(_now())) return session;
     try {
       final account = await _googleSignIn.signInSilently();
-      if (account != null) return await _sessionFromGoogleAccount(account);
+      if (generation != _googleGeneration) return null;
+      if (account != null && (session.email == null || account.email == session.email)) {
+        return await _sessionFromGoogleAccount(account);
+      }
     } catch (_) {
       // Keep the stored profile so the UI can ask for reconnect.
     }
@@ -1584,36 +1688,24 @@ class AuthService extends ChangeNotifier {
         code: 'busy',
       );
     }
-    _setBusy(true, 'google');
-    try {
-      try {
-        await _googleSignIn.disconnect();
-      } catch (_) {
-        // The old grant may already be gone; local cleanup still runs.
-      }
-      try {
-        await _googleSignIn.signOut();
-      } catch (_) {
-        // Sign-out is best-effort for the same reason.
-      }
-      await _clearGoogleStorage();
-      _google = null;
-      _youtubePlaylists = const <YouTubePlaylist>[];
-      _youtubeItemsByPlaylist =
-          const <String, List<YouTubePlaylistItem>>{};
-      _googleLastSync = null;
-      _lastGoogleSummary = null;
-      _googleSyncError = null;
-    } finally {
-      _setBusy(false, null);
-    }
+    await disconnectGoogle();
     return connectGoogle();
   }
 
   /// Revokes the Google grant and removes every stored Google token/profile.
   Future<void> disconnectGoogle() async {
+    final generation = ++_googleGeneration;
+    _syncingGoogle = false;
+    _google = null;
+    _youtubePlaylists = const [];
+    _youtubeItemsByPlaylist = const {};
+    _googleLastSync = null;
+    _lastGoogleSummary = null;
+    if (_error == _googleSyncError) _error = null;
+    _googleSyncError = null;
     _setBusy(true, 'google');
     try {
+      await _writeGoogle(generation, _clearGoogleStorage);
       try {
         await _googleSignIn.disconnect();
       } catch (_) {
@@ -1624,15 +1716,6 @@ class AuthService extends ChangeNotifier {
       } catch (_) {
         // Best-effort for the same reason.
       }
-      await _clearGoogleStorage();
-      _google = null;
-      _youtubePlaylists = const <YouTubePlaylist>[];
-      _youtubeItemsByPlaylist =
-          const <String, List<YouTubePlaylistItem>>{};
-      _googleLastSync = null;
-      _lastGoogleSummary = null;
-      _googleSyncError = null;
-      _error = null;
     } finally {
       _setBusy(false, null);
     }

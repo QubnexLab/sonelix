@@ -38,7 +38,13 @@ Branch: main (tracking `sonelix/main` = QubnexLab/sonelix)
 - [x] Android intent-filter + MainActivity `dev.ytmrs/oauth_links` channel; iOS Info.plist URL scheme + AppDelegate/SceneDelegate forwarding
 - [x] Real code exchange + refresh against `https://accounts.spotify.com/api/token` (client_id + code_verifier / refresh_token, no client secret), secure persistence, paginated playlist sync (`next` links), disconnect clears tokens/cache
 - [x] Placeholders/fake success/`UnsupportedError` removed; unconfigured build shows clear "Spotify is not configured in this build" error
-- [ ] Live Spotify login runtime evidence: BLOCKED (no Spotify client ID on disk; owner must register `sonelix://oauth/spotify` and build with `--dart-define=SONELIX_SPOTIFY_CLIENT_ID=...`)
+- [x] Registered ID configured through `mobile/app/spotify.json` and verified in debug and every release ABI. Playlist metadata and saved-track count only.
+- [ ] Live consent and library data pending. Browser handoff to accounts.spotify.com reached Chrome first-run. Play services installed on `sonelix-consent`. The exact Android callback resolves to Sonelix; `/other` does not.
+
+### Spotify rebuild (supersedes earlier build evidence)
+- Analysis clean. 45 completed tests before interruption plus 164 remaining passes, 0 failed, 33 files. Includes 31 auth/link tests with mocked providers.
+- `~/sonelix-release-1.3.0+14-spotify/`: signed APKs and bundle verified. Manifest SHA-256 `099cb3cdae0cbb274f90d04f6ab8230e529794deec9242adf2addfdc89875c44`. The installed APK hash matched the universal build.
+- `~/sonelix-1.3.0-evidence/logs/spotify-verification.txt` and `screenshots/spotify-ready.png`. No release published.
 
 ## P5 — Regression testing
 - [x] `flutter test --no-pub -r expanded`: 202 passed, 0 failed. Includes all 13 palettes in both brightness modes, 5 player layouts at multiple sizes, settings persistence, playlists, favorites and history.

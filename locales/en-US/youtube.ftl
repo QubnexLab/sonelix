@@ -1,0 +1,13 @@
+mobile-youtube-open = View YouTube playlists
+mobile-google-disconnected = Google account disconnected from this device.
+mobile-youtube-title = YouTube playlists
+mobile-youtube-sync = Sync YouTube playlists
+mobile-youtube-syncing = Syncing YouTube playlists…
+mobile-youtube-empty = No playlists found on this YouTube channel.
+mobile-youtube-readonly = Read-only
+mobile-youtube-items = YouTube items
+mobile-youtube-empty-list = This YouTube playlist is empty.
+mobile-youtube-unavailable = YouTube did not return any available tracks.
+mobile-local-playlists = Local playlists
+mobile-local-playlists-empty = No playlists on this device yet.
+mobile-spotify-empty = No Spotify playlists found.

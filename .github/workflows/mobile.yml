@@ -51,11 +51,11 @@ jobs:
         # No key.properties is committed, so CI artifacts are debug-signed.
         # Release signing stays local (keystore outside the repository).
         run: |
-          flutter build apk --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          flutter build apk --release --dart-define-from-file=spotify.json --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          flutter build apk --release --dart-define-from-file=spotify.json --split-per-abi --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          flutter build appbundle --release --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
+          flutter build appbundle --release --dart-define-from-file=spotify.json --target-platform android-arm64,android-x64 --split-debug-info=build/symbols
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash build/app/outputs/flutter-apk/*release.apk, build/app/outputs/bundle/release/app-release.aab |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
@@ -100,7 +100,7 @@ jobs:
       - name: Build and launch on an iPhone simulator
         run: |
           set -euo pipefail
-          flutter build ios --simulator --debug
+          flutter build ios --simulator --debug --dart-define-from-file=spotify.json
           udid=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
           xcrun simctl bootstatus "$udid" -b
           app=build/ios/iphonesimulator/Runner.app
@@ -139,7 +139,7 @@ jobs:
           set -euo pipefail
           /usr/libexec/PlistBuddy -c 'Add :method string app-store-connect' ios/ExportOptions.plist
           /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" ios/ExportOptions.plist
-          flutter build ipa --release --export-options-plist=ios/ExportOptions.plist
+          flutter build ipa --release --dart-define-from-file=spotify.json --export-options-plist=ios/ExportOptions.plist
         working-directory: mobile/app
 
       - uses: actions/upload-artifact@v4

@@ -5,6 +5,12 @@ import re
 
 root = Path(__file__).resolve().parents[2]
 keys = {
+    "mobile-google-disconnected",
+    "mobile-youtube-open", "mobile-youtube-title", "mobile-youtube-sync",
+    "mobile-youtube-syncing", "mobile-youtube-empty", "mobile-youtube-readonly",
+    "mobile-youtube-items", "mobile-youtube-empty-list", "mobile-youtube-unavailable",
+    "mobile-local-playlists", "mobile-local-playlists-empty", "mobile-spotify-empty",
+    "mobile-spotify-connect", "mobile-spotify-saved",
     "mobile-explore", "mobile-explore-empty",
     "mobile-brand-tagline", "mobile-brand-credit", "mobile-theme-classic",
     "mobile-animated-artwork",

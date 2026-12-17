@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/auth_controller.dart';
 import '../../data/auth_service.dart';
+import '../../localization/labels.dart';
 import '../library/playlists_screen.dart';
 import 'dashboard/connected_accounts_dashboard.dart';
 
@@ -111,16 +112,9 @@ class _AccountScreenState extends State<AccountScreen> {
                     MaterialPageRoute<void>(builder: (_) => const PlaylistsScreen()),
                   ),
                   icon: const Icon(Icons.queue_music_rounded),
-                  label: const Text('View YouTube playlists'),
+                  label: Text(tr(context, 'mobile-youtube-open')),
                 ),
               const ConnectedAccountsDashboard(),
-              const SizedBox(height: 16),
-              Text(
-                'Spotify redirect URI: ${auth.spotifyRedirectUri}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
             ],
           ),
           bottomNavigationBar: SafeArea(

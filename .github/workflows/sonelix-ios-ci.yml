@@ -69,7 +69,7 @@ jobs:
 
       - name: Compile unsigned iOS app
         working-directory: mobile/app
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define-from-file=spotify.json
 
       - name: Build signed IPA
         if: ${{ inputs.build_signed_ipa }}
@@ -96,7 +96,7 @@ jobs:
           security import "$CERT_PATH" -k "$KEYCHAIN" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -k "$IOS_CERTIFICATE_PASSWORD" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          flutter build ipa --release --export-method app-store-connect
+          flutter build ipa --release --dart-define-from-file=spotify.json --export-method app-store-connect
 
       - name: Checksum signed IPA
         if: ${{ inputs.build_signed_ipa }}

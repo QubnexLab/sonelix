@@ -97,9 +97,9 @@ void main() {
       expect(params['code_challenge_method'], 'S256');
       final scopes = params['scope']!.split(' ');
       expect(scopes, contains('playlist-read-private'));
-      expect(scopes, contains('playlist-read-collaborative'));
+      expect(scopes, isNot(contains('playlist-read-collaborative')));
       expect(scopes, contains('user-library-read'));
-      expect(scopes, contains('user-top-read'));
+      expect(scopes, isNot(contains('user-top-read')));
       expect(scopes.any((scope) => scope.contains('modify')), isFalse);
     });
   });
@@ -383,6 +383,90 @@ void main() {
   });
 
   group('Spotify PKCE flow', () {
+    test('a 401 refreshes once and persists the rotated refresh token', () async {
+      final store = MemoryStore();
+      store.values[AuthKeys.spotifyAccessToken] = 'stale';
+      store.values[AuthKeys.spotifyRefreshToken] = 'original';
+      store.values[AuthKeys.spotifyTokenExpiry] =
+          fixedNow.add(const Duration(hours: 1)).toIso8601String();
+      final calls = <String>[];
+      final service = AuthService(
+        store: store,
+        now: () => fixedNow,
+        httpClientFactory: () => MockClient((r) async {
+          calls.add(r.url.path);
+          if (r.url.path == '/api/token') {
+            expect(r.bodyFields['refresh_token'], 'original');
+            return http.Response('{"access_token":"new","refresh_token":"rotated","expires_in":3600}', 200);
+          }
+          if (r.headers['Authorization'] == 'Bearer stale') return http.Response('{}', 401);
+          expect(r.headers['Authorization'], 'Bearer new');
+          return http.Response('{"items":[],"next":null}', 200);
+        }),
+      );
+      await service.initialize();
+      await waitFor(() => !service.syncingSpotify);
+      expect(calls, ['/v1/me/playlists', '/api/token', '/v1/me/playlists']);
+      expect(store.values[AuthKeys.spotifyRefreshToken], 'rotated');
+      expect(service.lastSpotifySummary?.playlistCount, 0);
+    });
+
+    test('disconnect ignores late failures from an old sync', () async {
+      final store = MemoryStore();
+      store.values[AuthKeys.spotifyAccessToken] = 'old';
+      store.values[AuthKeys.spotifyTokenExpiry] =
+          fixedNow.add(const Duration(hours: 1)).toIso8601String();
+      final response = Completer<http.Response>();
+      final started = Completer<void>();
+      final service = AuthService(
+        store: store,
+        now: () => fixedNow,
+        httpClientFactory: () => MockClient((r) async {
+          started.complete();
+          return response.future;
+        }),
+      );
+      await service.initialize();
+      await started.future.timeout(const Duration(seconds: 2));
+      await service.disconnectSpotify();
+      response.completeError(Exception('offline'));
+      await waitFor(() => !service.syncingSpotify);
+      expect(service.spotifySyncError, isNull);
+      expect(service.spotifyConnected, isFalse);
+    });
+
+    test('registered app asks only for playlist and saved music reads', () {
+      expect(kSpotifyClientId, '137bab1a52d24bb9b31f440020638c62');
+      expect(kSpotifyRedirectUri, 'sonelix://oauth/spotify');
+      expect(kSpotifyScopes, unorderedEquals(['playlist-read-private', 'user-library-read']));
+    });
+
+    for (final (status, reason, expected) in [
+      (403, 'FORBIDDEN', 'Personal'),
+      (403, 'PREMIUM_REQUIRED', 'Premium'),
+      (429, 'QUOTA_EXCEEDED', 'quota'),
+      (429, '', 'rate limit'),
+    ]) {
+      test('Spotify $status $reason keeps the session and explains access', () async {
+        final store = MemoryStore();
+        store.values[AuthKeys.spotifyAccessToken] = 'valid';
+        store.values[AuthKeys.spotifyTokenExpiry] =
+            fixedNow.add(const Duration(hours: 1)).toIso8601String();
+        final service = AuthService(
+          store: store,
+          now: () => fixedNow,
+          httpClientFactory: () => MockClient((r) async => http.Response(
+            jsonEncode({'error': {'reason': reason}}), status,
+            headers: {'retry-after': '60'},
+          )),
+        );
+        await service.initialize();
+        await waitFor(() => !service.syncingSpotify);
+        expect(service.spotifySyncError, contains(expected));
+        expect(service.spotifyConnected, isTrue);
+      });
+    }
+
     test('connectSpotify exchanges code, stores session, and syncs playlists', () async {
       final store = MemoryStore();
       final requests = <http.Request>[];
@@ -400,10 +484,16 @@ void main() {
               'token_type': 'Bearer',
               'expires_in': 3600,
               'refresh_token': 'refresh-1',
-              'scope': 'playlist-read-private user-read-private',
+              'scope': 'playlist-read-private user-library-read',
             }),
             200,
           );
+        }
+        if (request.url.path == '/v1/me/tracks') {
+          expect(request.method, 'GET');
+          expect(request.url.queryParameters['limit'], '1');
+          expect(request.headers['Authorization'], 'Bearer access-1');
+          return http.Response('{"items":[],"total":42}', 200);
         }
         if (request.method == 'GET' &&
             request.url.path == '/v1/me') {
@@ -429,7 +519,7 @@ void main() {
                   <String, dynamic>{
                     'id': 'pl-1',
                     'name': 'First',
-                    'tracks': <String, dynamic>{'total': 3},
+                     'items': <String, dynamic>{'total': 3},
                     'images': <dynamic>[
                       <String, dynamic>{'url': 'https://img.test/p1.jpg'},
                     ],
@@ -519,6 +609,8 @@ void main() {
       );
       expect(service.lastSpotifySummary!.playlistCount, 2);
       expect(service.lastSpotifySummary!.trackCount, 8);
+      expect(service.lastSpotifySummary!.savedTrackCount, 42);
+      expect(requests.where((r) => r.url.path == '/v1/me/tracks'), hasLength(1));
       expect(store.values[AuthKeys.spotifyAccessToken], 'access-1');
       expect(store.values[AuthKeys.spotifyRefreshToken], 'refresh-1');
       expect(store.values[AuthKeys.spotifyDisplayName], 'Test Listener');
@@ -536,6 +628,11 @@ void main() {
       expect(store.values.containsKey(AuthKeys.spotifyAccessToken), isFalse);
       expect(store.values.containsKey(AuthKeys.spotifyRefreshToken), isFalse);
       expect(store.values.containsKey(AuthKeys.spotifyLastSync), isFalse);
+      final state = openedUri!.queryParameters['state'];
+      await service.connectSpotify();
+      await waitFor(() => !service.syncingSpotify);
+      expect(openedUri!.queryParameters['state'], isNot(state));
+      expect(service.spotifyPlaylists, hasLength(2));
     });
 
     test('rejects a redirect whose state does not match', () async {
@@ -571,16 +668,21 @@ void main() {
 
     test('reports provider denial without exchanging a code', () async {
       final store = MemoryStore();
+      String? state;
       final service = AuthService(
         store: store,
         spotifyClientId: 'test-spotify-client',
-        openBrowser: (_) async => true,
+        openBrowser: (url) async {
+          state = url.queryParameters['state'];
+          return true;
+        },
         awaitRedirect: ({
           required bool Function(Uri uri) matches,
           required Duration timeout,
-        }) async => Uri.parse(
-          'sonelix://oauth/spotify?error=access_denied&state=anything',
-        ),
+        }) async {
+          await Future<void>.delayed(Duration.zero);
+          return Uri.parse('sonelix://oauth/spotify?error=access_denied&state=$state');
+        },
         googleSignInFactory: () => throw UnimplementedError('unused'),
       );
       await expectLater(
@@ -609,7 +711,7 @@ void main() {
         throwsA(
           isA<AuthException>()
               .having((e) => e.code, 'code', 'not_configured')
-              .having((e) => e.message, 'message', contains('SONELIX_SPOTIFY_CLIENT_ID')),
+              .having((e) => e.message, 'message', contains('unavailable')),
         ),
       );
       expect(opened, isFalse);
@@ -673,7 +775,8 @@ void main() {
         store.values[AuthKeys.spotifyTokenExpiry],
         fixedNow.add(const Duration(seconds: 3600)).toUtc().toIso8601String(),
       );
-      final summary = await service.syncSpotifyPlaylists();
+      await waitFor(() => !service.syncingSpotify);
+      final summary = service.lastSpotifySummary;
       expect(summary, isNotNull);
       expect(summary!.playlistCount, 0);
       expect(requests.where((r) => r.method == 'GET').length, 1);

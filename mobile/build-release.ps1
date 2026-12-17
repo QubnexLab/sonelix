@@ -23,6 +23,7 @@ try {
         throw 'Missing version in pubspec.yaml.'
     }
     $identity = "package: name='dev.ytmrs.ytm_mobile' versionCode='$($Matches[2])' versionName='$($Matches[1])'"
+    $spotifyDefine = '--dart-define-from-file=spotify.json'
     if ($env:SONELIX_SPOTIFY_CLIENT_ID) {
         $spotifyDefine = "--dart-define=SONELIX_SPOTIFY_CLIENT_ID=$env:SONELIX_SPOTIFY_CLIENT_ID"
     }

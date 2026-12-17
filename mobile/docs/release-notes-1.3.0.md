@@ -5,7 +5,7 @@ Sonelix 1.3.0 adds optional connected accounts on top of the existing guest expe
 ## Highlights
 
 - **Connected accounts** (Settings → Connected accounts)
-  - **Spotify** — OAuth 2.0 Authorization Code flow with PKCE in the system browser (`sonelix://oauth/spotify`). Only read-only playlist scopes are requested. Tokens refresh with the issued refresh token and are stored in Android Keystore / iOS Keychain. Disconnect removes the stored tokens and cached playlists.
+  - **Spotify** — Browser-based PKCE (`sonelix://oauth/spotify`) with read-only playlist metadata and saved-track totals. Connect or reopen the app to sync. Disconnect removes the stored tokens and cached playlists.
   - **Google / YouTube Music** — Google Sign-In with the project Web client as `serverClientId` and only the read-only `youtube.readonly` scope. Playlist sync is GET-only and follows `nextPageToken` until the API returns no further pages. Sessions restore at startup, refresh silently when expired, retry once after HTTP 401, support account switching, and revoke the Google grant on disconnect.
   - **Guest mode** stays the default. Browsing, playback, the local library, favorites, playlists, history, themes, settings and the updater work without connecting an account.
 - **Updater checksum hardening**
@@ -39,9 +39,7 @@ Existing 1.1.x and 1.2.0+13 clients read `SHA256SUMS.txt` as one `hash  filename
 
 ## Owner configuration required for live provider sign-in
 
-For `mobile/build-release.ps1`, set the `SONELIX_SPOTIFY_CLIENT_ID` environment variable before packaging to pass the same public ID to all three build commands.
-
-- **Spotify**: create/register an app in the Spotify Developer Dashboard, add `sonelix://oauth/spotify` as a redirect URI, and build with `--dart-define=SONELIX_SPOTIFY_CLIENT_ID=<client id>`. Builds without a client ID show "Spotify is not configured in this build" on the Spotify card and keep every other feature working. No client secret is used or stored.
+- **Spotify**: the registered public ID is supplied automatically. On the Personal tier, the owner needs Premium and can invite up to five other accounts through User Management. Users only need to approve access in their browser.
 - **Google / YouTube**: the app uses the public Web client ID `345171866611-9nvg6gd9g18ohaorlp4qnrnplmf2or7t.apps.googleusercontent.com`. Register the Android package name + signing SHA-1 (and iOS bundle ID) in the same Google Cloud project, and add test users if the OAuth consent screen is in testing.
 - **Publishing**: this release is prepared as a pre-release. Do not promote it to stable until an in-place update from 1.1.8 / 1.2.0+13 has been qualified on a physical Android device. Live Google and Spotify consent/sync also require owner-account testing on a device with browser + Google Play services; the emulator run verifies guest mode, UI, FFI init and updater/build integrity only.
 

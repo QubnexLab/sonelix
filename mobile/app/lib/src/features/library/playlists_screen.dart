@@ -1,6 +1,5 @@
 import 'dart:async' show unawaited;
 
-import 'package:flutter/material.dart' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,24 +8,27 @@ import '../../data/auth_service.dart' show AuthService;
 import '../../data/listening_history.dart';
 import '../../data/models.dart' as m;
 import '../../data/playlists_store.dart';
+import '../../localization/labels.dart';
 import '../../theme/theme_barrel.dart';
 import '../../widgets/widgets_barrel.dart';
 
 class PlaylistsScreen extends StatefulWidget {
-  const PlaylistsScreen({super.key});
+  const PlaylistsScreen({super.key, this.auth});
+  final AuthService? auth;
 
   @override
   State<PlaylistsScreen> createState() => _PlaylistsScreenState();
 }
 
 class _PlaylistsScreenState extends State<PlaylistsScreen> {
+  AuthService get _auth => widget.auth ?? AuthService.instance;
   List<LocalPlaylist> _items = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    unawaited(AuthService.instance.initialize());
+    unawaited(_auth.initialize());
     _load();
   }
 
@@ -129,13 +131,13 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
           ),
         ],
       ),
-      body: ui.AnimatedBuilder(
-        animation: AuthService.instance,
+      body: AnimatedBuilder(
+        animation: _auth,
         builder: (context, _) {
-          final auth = AuthService.instance;
+          final auth = _auth;
           final connected = auth.googleConnected;
           final remote = auth.youtubePlaylists;
-          final offset = connected ? remote.length + 1 : 0;
+          final offset = connected ? remote.length + 2 : 0;
           return _loading
           ? const SoneliLoadingState(label: 'Loading playlists…')
           : !connected && _items.isEmpty
@@ -158,18 +160,16 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: SpacingTokens.sm),
                   itemBuilder: (context, index) {
                     if (connected && index == 0) {
-                      return ui.ListTile(
-                        title: const Text('YouTube playlists'),
+                      return ListTile(
+                        title: Text(tr(context, 'mobile-youtube-title')),
                         subtitle: Text(auth.syncingGoogle
-                            ? 'Syncing…'
-                            : auth.googleSyncError != null
-                                ? 'Sync failed. Check Connected accounts.'
-                                : remote.isEmpty
-                                    ? 'No playlists synced yet'
-                                    : 'Read-only · ${remote.length} playlists'),
+                            ? tr(context, 'mobile-youtube-syncing')
+                            : auth.googleSyncError ?? (remote.isEmpty
+                                ? tr(context, 'mobile-youtube-empty')
+                                : '${tr(context, 'mobile-youtube-readonly')} · ${remote.length}')),
                         trailing: IconButton(
-                          tooltip: 'Sync YouTube playlists',
-                          icon: const Icon(ui.Icons.refresh),
+                          tooltip: tr(context, 'mobile-youtube-sync'),
+                          icon: const Icon(Icons.refresh),
                           onPressed: auth.syncingGoogle
                               ? null
                               : () async {
@@ -178,20 +178,28 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                         ),
                       );
                     }
+                    if (connected && index == offset - 1) {
+                      return ListTile(
+                        title: Text(tr(context, 'mobile-local-playlists')),
+                        subtitle: _items.isEmpty
+                            ? Text(tr(context, 'mobile-local-playlists-empty'))
+                            : null,
+                      );
+                    }
                     if (index < offset) {
                       final playlist = remote[index - 1];
                       final tracks = auth.youtubeItemsFor(playlist.id);
-                      return ui.ExpansionTile(
-                        key: ui.ValueKey(playlist.id),
+                      return ExpansionTile(
+                        key: ValueKey(playlist.id),
                         title: Text(playlist.title),
-                        subtitle: Text('YouTube · ${playlist.itemCount} items'),
+                        subtitle: Text('${tr(context, 'mobile-youtube-items')}: ${playlist.itemCount}'),
                         children: [
                           if (tracks.isEmpty)
-                            ui.ListTile(title: Text(playlist.itemCount == 0
-                                ? 'This playlist is empty'
-                                : 'Items have not been synced for this playlist.')),
+                            ListTile(title: Text(tr(context, playlist.itemCount == 0
+                                ? 'mobile-youtube-empty-list'
+                                : 'mobile-youtube-unavailable'))),
                           for (final track in tracks)
-                            ui.ListTile(
+                            ListTile(
                               title: Text(track.title),
                               subtitle: track.channelTitle == null
                                   ? null : Text(track.channelTitle!),

@@ -84,7 +84,7 @@ jobs:
         if: ${{ !inputs.build_release }}
         working-directory: mobile/app
         run: |
-          flutter build apk --release \
+          flutter build apk --release --dart-define-from-file=spotify.json \
             --target-platform android-arm64,android-x64 \
             --split-debug-info=build/symbols
           python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
@@ -110,7 +110,7 @@ jobs:
           keyAlias=$ANDROID_KEY_ALIAS
           storeFile=keystore/release.jks
           EOF
-          flutter build apk --release \
+          flutter build apk --release --dart-define-from-file=spotify.json \
             --target-platform android-arm64,android-x64 \
             --split-debug-info=build/symbols
           python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk

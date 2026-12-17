@@ -117,7 +117,7 @@ def flutter_run():
     dev = device_info()
     serial = dev.get('serial','') if dev else ''
     flutter = os.environ.get('FLUTTER', r'C:\Users\love\devtools\flutter-sdk\flutter\bin\flutter.bat')
-    cmd = [flutter, 'run', '--debug']
+    cmd = [flutter, 'run', '--debug', '--dart-define-from-file=spotify.json']
     if serial: cmd += ['-d', serial]
     debug_apk = APP / 'build' / 'app' / 'outputs' / 'flutter-apk' / 'app-debug.apk'
     if debug_apk.exists():

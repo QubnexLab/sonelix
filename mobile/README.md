@@ -122,18 +122,18 @@ Mobile runs in guest mode unless the listener connects a provider from **Setting
 
 Account connections use official provider APIs only:
 
-- **Spotify** — OAuth 2.0 Authorization Code flow with PKCE. The consent page opens in the system browser and returns to `sonelix://oauth/spotify`. The app generates a fresh 512-bit verifier, SHA-256 S256 challenge and 256-bit `state` for every attempt, verifies the state before exchanging the code, refreshes tokens with the issued refresh token, and exchanges no client secret. Playlists are read with `playlist-read-private`, `playlist-read-collaborative`, `user-library-read`, `user-top-read` and `user-read-private`, following `next` links to the end. Spotify has no public revocation endpoint for PKCE clients, so disconnect removes the stored tokens and cached playlists.
+- **Spotify** — Browser-based Authorization Code with PKCE (S256), fresh state per attempt and `sonelix://oauth/spotify` callback. Sign-in and session restoration trigger a read-only sync. `playlist-read-private` reads playlist metadata, and `user-library-read` reads the saved-track total with `GET /v1/me/tracks?limit=1`. Disconnect clears local credentials and counts. Remove the grant from Spotify's account settings to revoke it at the provider.
 - **Google / YouTube Music** — Google Sign-In with the Web application client ID `345171866611-9nvg6gd9g18ohaorlp4qnrnplmf2or7t.apps.googleusercontent.com` as `serverClientId` and the read-only `https://www.googleapis.com/auth/youtube.readonly` scope. YouTube sync only issues `GET` requests to `playlists` and `playlistItems`, follows `nextPageToken` until the API stops returning one, restores the session at startup, retries once after a silent token refresh on HTTP 401, and revokes the grant with `disconnect()` when disconnecting or switching accounts.
 
 No OAuth client secret is embedded in the app. Tokens are kept in Android Keystore / iOS Keychain via `flutter_secure_storage`.
 
-Spotify needs a client ID at build time; nothing is committed:
+`mobile/app/spotify.json` supplies the public client ID to debug, release and CI builds. Direct Flutter commands can use:
 
 ```powershell
-flutter build apk --release --dart-define=SONELIX_SPOTIFY_CLIENT_ID=<your spotify client id>
+flutter run --dart-define-from-file=spotify.json
 ```
 
-Register `sonelix://oauth/spotify` as a redirect URI in the Spotify Developer Dashboard. Without a client ID the Spotify card stays disabled with a clear "Spotify is not configured in this build" message; all other features keep working.
+The [Sonelix](https://qubnexlab.github.io/sonelix/) registration uses `sonelix://oauth/spotify`. [Personal tier](https://developer.spotify.com/documentation/web-api/concepts/access-tiers) requires Premium for the app owner and allows the owner and up to five other users added through User Management. Open Settings → Connected accounts to grant consent.
 
 There is no analytics or telemetry SDK.
 

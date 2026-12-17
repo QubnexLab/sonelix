@@ -1,0 +1,227 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ytm_mobile/src/data/auth_service.dart';
+import 'package:ytm_mobile/src/data/playlists_store.dart';
+import 'package:ytm_mobile/src/features/library/playlists_screen.dart';
+
+import 'auth_service_test.dart' show MemoryStore, waitFor;
+
+class _Tokens extends Fake implements GoogleSignInAuthentication {
+  @override
+  String get accessToken => 'second';
+  @override
+  String? get idToken => null;
+}
+
+class _Account extends Fake implements GoogleSignInAccount {
+  @override
+  String get email => 'second@example.org';
+  @override
+  String? get displayName => null;
+  @override
+  String? get photoUrl => null;
+  @override
+  Future<GoogleSignInAuthentication> get authentication async => _Tokens();
+}
+
+class _SignIn extends Fake implements GoogleSignIn {
+  Future<GoogleSignInAccount?>? selection;
+  @override
+  Future<GoogleSignInAccount?> signIn() async => selection;
+  @override
+  Future<GoogleSignInAccount?> disconnect() async => null;
+  @override
+  Future<GoogleSignInAccount?> signOut() async => null;
+}
+
+void main() {
+  late MemoryStore store;
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    store = MemoryStore();
+    store.values[AuthKeys.googleAccessToken] = 'fixture';
+    store.values[AuthKeys.googleTokenExpiry] = DateTime.now()
+        .add(const Duration(hours: 1))
+        .toIso8601String();
+  });
+
+  AuthService service(Future<http.Response> Function(http.Request) get) =>
+      AuthService(
+        store: store,
+        googleSignInFactory: _SignIn.new,
+        httpClientFactory: () => MockClient(get),
+      );
+
+  testWidgets(
+    'restored YouTube tracks expand separately from local playlists',
+    (tester) async {
+      final local = PlaylistsStore(await SharedPreferences.getInstance());
+      await local.create('On my phone');
+      final auth = service(
+        (r) async => http.Response(
+          r.url.path.endsWith('/playlists')
+              ? '{"items":[{"id":"pl","snippet":{"title":"My channel"},"contentDetails":{"itemCount":1}}]}'
+              : '{"items":[{"snippet":{"title":"First track","resourceId":{"videoId":"v"},"videoOwnerChannelTitle":"Artist"}}]}',
+          200,
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(home: PlaylistsScreen(auth: auth)));
+      await tester.pumpAndSettle();
+      expect(find.text('My channel'), findsOneWidget);
+      await tester.tap(find.text('My channel'));
+      await tester.pumpAndSettle();
+      expect(find.text('First track'), findsOneWidget);
+      expect(find.text('Artist'), findsOneWidget);
+      expect(find.text('Local playlists'), findsOneWidget);
+      await auth.disconnectGoogle();
+      await tester.pumpAndSettle();
+      expect(find.text('My channel'), findsNothing);
+      expect(find.text('First track'), findsNothing);
+      expect(local.load().single.name, 'On my phone');
+      expect(find.text('On my phone'), findsOneWidget);
+    },
+  );
+
+  for (final switching in [false, true]) {
+    test(
+      'late sync cannot restore private data after ${switching ? "switch" : "disconnect"}',
+      () async {
+        final reply = Completer<http.Response>();
+        final started = Completer<void>();
+        final auth = service((r) {
+          started.complete();
+          return reply.future;
+        });
+        await auth.initialize();
+        await started.future;
+        if (switching) {
+          await expectLater(
+            auth.switchGoogleAccount(),
+            throwsA(isA<AuthCancelledException>()),
+          );
+        } else {
+          await auth.disconnectGoogle();
+        }
+        reply.complete(http.Response('{"items":[]}', 200));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(auth.googleConnected, isFalse);
+        expect(auth.lastGoogleSummary, isNull);
+        expect(store.values, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a sign-in result arriving after disconnect cannot save credentials',
+    () async {
+      store.values.clear();
+      final picker = Completer<GoogleSignInAccount?>();
+      final signIn = _SignIn()..selection = picker.future;
+      final auth = AuthService(
+        store: store,
+        googleSignInFactory: () => signIn,
+        httpClientFactory: () =>
+            MockClient((_) async => http.Response('{"items":[]}', 200)),
+      );
+      final pending = auth.connectGoogle();
+      await auth.disconnectGoogle();
+      picker.complete(_Account());
+      await expectLater(pending, throwsA(isA<AuthCancelledException>()));
+      expect(auth.googleConnected, isFalse);
+      expect(store.values, isEmpty);
+    },
+  );
+
+  test(
+    'switch automatically replaces the old library with the new account',
+    () async {
+      final signIn = _SignIn()..selection = Future.value(_Account());
+      final auth = AuthService(
+        store: store,
+        googleSignInFactory: () => signIn,
+        httpClientFactory: () => MockClient((r) async {
+          final id = r.headers['Authorization'] == 'Bearer second'
+              ? 'new'
+              : 'old';
+          return http.Response(
+            r.url.path.endsWith('/playlists')
+                ? '{"items":[{"id":"$id"}]}'
+                : '{"items":[]}',
+            200,
+          );
+        }),
+      );
+      await auth.initialize();
+      await waitFor(() => !auth.syncingGoogle);
+      expect(auth.youtubePlaylists.single.id, 'old');
+      await auth.switchGoogleAccount();
+      await waitFor(() => !auth.syncingGoogle);
+      expect(auth.youtubePlaylists.single.id, 'new');
+      expect(
+        store.values[AuthKeys.googlePlaylistsJson],
+        isNot(contains('old')),
+      );
+      expect(store.values[AuthKeys.googleEmail], 'second@example.org');
+    },
+  );
+
+  test('playlist 26 has individual tracks too', () async {
+    final auth = service(
+      (r) async => http.Response(
+        jsonEncode({
+          'items': r.url.path.endsWith('/playlists')
+              ? List.generate(
+                  26,
+                  (i) => {
+                    'id': 'pl$i',
+                    'contentDetails': {'itemCount': 1},
+                  },
+                )
+              : [
+                  {
+                    'snippet': {
+                      'title': 'Music',
+                      'resourceId': {'videoId': 'v'},
+                    },
+                  },
+                ],
+        }),
+        200,
+      ),
+    );
+    await auth.initialize();
+    await waitFor(() => !auth.syncingGoogle);
+    expect(auth.youtubeItemsFor('pl25').single.title, 'Music');
+  });
+
+  testWidgets(
+    'YouTube error retries into an empty channel without hiding local lists',
+    (tester) async {
+      var denied = true;
+      final auth = service(
+        (_) async => denied
+            ? http.Response('{"error":{"message":"quota exceeded"}}', 403)
+            : http.Response('{"items":[]}', 200),
+      );
+      await tester.pumpWidget(MaterialApp(home: PlaylistsScreen(auth: auth)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('quota exceeded'), findsOneWidget);
+      denied = false;
+      await tester.tap(find.byTooltip('Sync YouTube playlists'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('quota exceeded'), findsNothing);
+      expect(
+        find.text('No playlists found on this YouTube channel.'),
+        findsOneWidget,
+      );
+      expect(find.text('No playlists on this device yet.'), findsOneWidget);
+    },
+  );
+}

@@ -368,6 +368,34 @@ void main() {
       expect(items.single.thumbnailUrl, 'https://img.test/v1.jpg');
     });
 
+    test('parseYouTubePlaylistItemsPage reads ISO-8601 durations', () {
+      YouTubePlaylistItem item(String id, String? duration) =>
+          parseYouTubePlaylistItemsPage(<String, dynamic>{
+            'items': <dynamic>[
+              <String, dynamic>{
+                'snippet': <String, dynamic>{
+                  'title': id,
+                  'resourceId': <String, dynamic>{'videoId': id},
+                },
+                if (duration != null)
+                  'contentDetails': <String, dynamic>{'duration': duration},
+              },
+            ],
+          }).single;
+      expect(
+        item('a', 'PT1H2M3S').duration,
+        const Duration(hours: 1, minutes: 2, seconds: 3),
+      );
+      expect(
+        item('b', 'PT3M24S').duration,
+        const Duration(minutes: 3, seconds: 24),
+      );
+      expect(item('c', 'PT45S').duration, const Duration(seconds: 45));
+      expect(item('d', 'P0D').duration, isNull);
+      expect(item('e', 'not-a-duration').duration, isNull);
+      expect(item('f', null).duration, isNull);
+    });
+
     test('parseJwtExpiry reads the exp claim and rejects malformed tokens', () {
       final payload = base64Url
           .encode(utf8.encode(jsonEncode(<String, dynamic>{'exp': 1893456000})))

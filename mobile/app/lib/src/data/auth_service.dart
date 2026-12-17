@@ -428,6 +428,7 @@ class YouTubePlaylist {
     required this.itemCount,
     this.description = '',
     this.thumbnailUrl,
+    this.isLikedMusic = false,
   });
 
   final String id;
@@ -436,12 +437,17 @@ class YouTubePlaylist {
   final String description;
   final String? thumbnailUrl;
 
+  /// True for the synthetic playlist built from the channel's official
+  /// "liked videos" (LL) system playlist. The UI labels it via translation.
+  final bool isLikedMusic;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'title': title,
     'itemCount': itemCount,
     'description': description,
     if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
+    if (isLikedMusic) 'liked': true,
   };
 }
 
@@ -453,6 +459,7 @@ class YouTubePlaylistItem {
     this.channelTitle,
     this.thumbnailUrl,
     this.position = 0,
+    this.duration,
   });
 
   final String videoId;
@@ -461,6 +468,10 @@ class YouTubePlaylistItem {
   final String? channelTitle;
   final String? thumbnailUrl;
   final int position;
+
+  /// Length reported by `playlistItems.contentDetails.duration`. Null for
+  /// live, unavailable or malformed values.
+  final Duration? duration;
 }
 
 class YouTubeSyncSummary {
@@ -651,10 +662,30 @@ List<YouTubePlaylistItem> parseYouTubePlaylistItemsPage(
             (snippet['channelTitle'] as String?),
         thumbnailUrl: _youtubeThumbnail(snippet),
         position: position,
+        duration: _parseYouTubeDuration(
+          contentDetails is Map ? contentDetails['duration'] : null,
+        ),
       ),
     );
   }
   return items;
+}
+
+/// Parses the ISO-8601 length YouTube returns for playlist video items.
+/// Zero ("P0D", live or unavailable) and malformed values yield null.
+Duration? _parseYouTubeDuration(Object? raw) {
+  if (raw is! String || raw.isEmpty) return null;
+  final match = RegExp(
+    r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$',
+  ).firstMatch(raw);
+  if (match == null) return null;
+  final total = Duration(
+    days: int.tryParse(match.group(1) ?? '') ?? 0,
+    hours: int.tryParse(match.group(2) ?? '') ?? 0,
+    minutes: int.tryParse(match.group(3) ?? '') ?? 0,
+    seconds: int.tryParse(match.group(4) ?? '') ?? 0,
+  );
+  return total == Duration.zero ? null : total;
 }
 
 // ---------------------------------------------------------------------------
@@ -1572,38 +1603,10 @@ class AuthService extends ChangeNotifier {
 
       // YouTube mixes courses and music in the same channel. Classify each
       // distinct ID once, using only the Music category (10), not title text.
-      final unique = ids.toList();
-      final music = <String>{};
-      for (var i = 0; i < unique.length; i += 50) {
-        if (generation != _googleGeneration) return null;
-        final batch = unique.sublist(i, i + 50 < unique.length ? i + 50 : unique.length);
-        final page = await _youtubeGet(Uri.https(
-          'www.googleapis.com',
-          '/youtube/v3/videos',
-          <String, String>{
-            'part': 'snippet',
-            'fields': 'items(id,snippet(categoryId))',
-            'id': batch.join(','),
-          },
-        ));
-        if (generation != _googleGeneration) return null;
-        final rows = page['items'];
-        if (rows is! List) {
-          throw const AuthException('Could not check YouTube music categories.');
-        }
-        for (final row in rows) {
-          if (row is! Map) continue;
-          final snippet = row['snippet'];
-          final id = row['id'];
-          if (id is String && snippet is Map && snippet['categoryId'] == '10') {
-            music.add(id);
-          }
-        }
-      }
+      final music = await _musicCategoryIds(ids, generation);
 
       final playlists = <YouTubePlaylist>[];
       final itemsByPlaylist = <String, List<YouTubePlaylistItem>>{};
-      var totalItems = 0;
       for (final playlist in source) {
         final tracks = List<YouTubePlaylistItem>.unmodifiable(
           pending[playlist.id]!.where((item) => music.contains(item.videoId)),
@@ -1617,8 +1620,10 @@ class AuthService extends ChangeNotifier {
           thumbnailUrl: tracks.first.thumbnailUrl,
         ));
         itemsByPlaylist[playlist.id] = tracks;
-        totalItems += tracks.length;
       }
+      await _appendLikedMusic(generation, playlists, itemsByPlaylist);
+      final totalItems =
+          playlists.fold<int>(0, (sum, playlist) => sum + playlist.itemCount);
       final now = _now();
       if (generation != _googleGeneration) return null;
       final summary = YouTubeSyncSummary(
@@ -1661,6 +1666,121 @@ class AuthService extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Returns the subset of [videoIds] that YouTube classifies as Music
+  /// (category 10). Batches of 50 IDs per request keep quota use predictable.
+  Future<Set<String>> _musicCategoryIds(
+    Iterable<String> videoIds,
+    int generation,
+  ) async {
+    final unique = videoIds.toSet().toList();
+    final music = <String>{};
+    for (var i = 0; i < unique.length; i += 50) {
+      if (generation != _googleGeneration) {
+        throw const AuthCancelledException();
+      }
+      final batch = unique.sublist(
+        i,
+        i + 50 < unique.length ? i + 50 : unique.length,
+      );
+      final page = await _youtubeGet(
+        Uri.https(
+          'www.googleapis.com',
+          '/youtube/v3/videos',
+          <String, String>{
+            'part': 'snippet',
+            'fields': 'items(id,snippet(categoryId))',
+            'id': batch.join(','),
+          },
+        ),
+      );
+      if (generation != _googleGeneration) {
+        throw const AuthCancelledException();
+      }
+      final rows = page['items'];
+      if (rows is! List) {
+        throw const AuthException('Could not check YouTube music categories.');
+      }
+      for (final row in rows) {
+        if (row is! Map) continue;
+        final snippet = row['snippet'];
+        final id = row['id'];
+        if (id is String && snippet is Map && snippet['categoryId'] == '10') {
+          music.add(id);
+        }
+      }
+    }
+    return music;
+  }
+
+  /// Appends the user's liked music as a synthetic playlist.
+  ///
+  /// `playlists.list` never returns system playlists, so the official route is
+  /// `channels.list` -> `relatedPlaylists.likes` (the "LL" playlist) ->
+  /// `playlistItems.list`. Liked music is optional: any provider refusal,
+  /// unreadable shape or empty result skips it without failing the whole
+  /// sync, and nothing outside these official GET endpoints is attempted.
+  Future<void> _appendLikedMusic(
+    int generation,
+    List<YouTubePlaylist> playlists,
+    Map<String, List<YouTubePlaylistItem>> itemsByPlaylist,
+  ) async {
+    if (playlists.any((playlist) => playlist.isLikedMusic)) return;
+    String? likesPlaylistId;
+    try {
+      final channel = await _youtubeGet(
+        Uri.https(
+          'www.googleapis.com',
+          '/youtube/v3/channels',
+          <String, String>{'part': 'contentDetails', 'mine': 'true'},
+        ),
+      );
+      if (generation != _googleGeneration) return;
+      final rows = channel['items'];
+      if (rows is List && rows.isNotEmpty && rows.first is Map) {
+        final details = (rows.first as Map)['contentDetails'];
+        final related = details is Map ? details['relatedPlaylists'] : null;
+        if (related is Map && related['likes'] is String) {
+          likesPlaylistId = related['likes'] as String;
+        }
+      }
+    } on AuthException {
+      return;
+    }
+    if (generation != _googleGeneration) return;
+    if (likesPlaylistId == null || likesPlaylistId.isEmpty) return;
+    List<YouTubePlaylistItem> liked;
+    try {
+      liked = await _fetchYouTubePlaylistItems(likesPlaylistId);
+    } on AuthException {
+      return;
+    }
+    if (generation != _googleGeneration) return;
+    final Set<String> music;
+    try {
+      music = await _musicCategoryIds(
+        liked.map((item) => item.videoId),
+        generation,
+      );
+    } on AuthException {
+      return;
+    }
+    if (generation != _googleGeneration) return;
+    final tracks = List<YouTubePlaylistItem>.unmodifiable(
+      liked.where((item) => music.contains(item.videoId)),
+    );
+    if (tracks.isEmpty) return;
+    playlists.add(
+      YouTubePlaylist(
+        id: likesPlaylistId,
+        title: 'Liked music',
+        itemCount: tracks.length,
+        isLikedMusic: true,
+        thumbnailUrl: tracks.first.thumbnailUrl,
+      ),
+    );
+    itemsByPlaylist[likesPlaylistId] = tracks;
   }
 
   Future<void> _saveGoogleSession(GoogleSession session) async {

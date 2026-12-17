@@ -9,6 +9,8 @@ keys = {
     "mobile-youtube-open", "mobile-youtube-title", "mobile-youtube-sync",
     "mobile-youtube-syncing", "mobile-youtube-empty", "mobile-youtube-readonly",
     "mobile-youtube-items", "mobile-youtube-empty-list", "mobile-youtube-unavailable",
+    "mobile-youtube-liked", "mobile-play-track", "mobile-play-playlist",
+    "mobile-playback-failed",
     "mobile-local-playlists", "mobile-local-playlists-empty", "mobile-spotify-empty",
     "mobile-spotify-connect", "mobile-spotify-saved",
     "mobile-explore", "mobile-explore-empty",

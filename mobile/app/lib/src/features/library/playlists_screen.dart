@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../audio/audio_handler.dart';
-import '../../data/auth_service.dart' show AuthService;
+import '../../data/api_client.dart' show YtmApiClient;
+import '../../data/auth_service.dart' show AuthService, YouTubePlaylistItem;
 import '../../data/listening_history.dart';
 import '../../data/models.dart' as m;
 import '../../data/playlists_store.dart';
@@ -12,9 +13,22 @@ import '../../localization/labels.dart';
 import '../../theme/theme_barrel.dart';
 import '../../widgets/widgets_barrel.dart';
 
+typedef YouTubeTrackPlayed = Future<void> Function(YouTubePlaylistItem track);
+typedef YouTubePlaylistPlayed =
+    Future<void> Function(List<YouTubePlaylistItem> tracks);
+
 class PlaylistsScreen extends StatefulWidget {
-  const PlaylistsScreen({super.key, this.auth});
+  const PlaylistsScreen({
+    super.key,
+    this.auth,
+    this.onPlayTrack,
+    this.onPlayPlaylist,
+  });
   final AuthService? auth;
+
+  /// Overridable for tests; defaults to engine-backed YouTube playback.
+  final YouTubeTrackPlayed? onPlayTrack;
+  final YouTubePlaylistPlayed? onPlayPlaylist;
 
   @override
   State<PlaylistsScreen> createState() => _PlaylistsScreenState();
@@ -39,6 +53,80 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
       _items = PlaylistsStore(p).load();
       _loading = false;
     });
+  }
+
+  /// Resolves one synced track through the engine and starts playback, the
+  /// same path guest streaming uses. Tests may replace it via [onPlayTrack].
+  Future<void> _playSyncedTrack(YouTubePlaylistItem track) async {
+    final custom = widget.onPlayTrack;
+    if (custom != null) {
+      await custom(track);
+      return;
+    }
+    final result = await YtmApiClient.instance.song(track.videoId);
+    final resolved = result.data;
+    if (resolved == null) {
+      throw StateError(result.error ?? 'Track unavailable');
+    }
+    await playerController.playTrack(resolved);
+  }
+
+  /// Queues every synced track of a playlist and plays the first, matching
+  /// the album playback pattern. Tests may replace it via [onPlayPlaylist].
+  Future<void> _playPlaylist(List<YouTubePlaylistItem> tracks) async {
+    final custom = widget.onPlayPlaylist;
+    if (custom != null) {
+      await custom(tracks);
+      return;
+    }
+    final queue = <m.Track>[];
+    for (final item in tracks) {
+      final result = await YtmApiClient.instance.song(item.videoId);
+      final resolved = result.data;
+      if (resolved == null) {
+        throw StateError(result.error ?? 'Track unavailable');
+      }
+      queue.add(resolved);
+    }
+    if (queue.isEmpty) return;
+    await playerController.playTrack(
+      queue.first,
+      queueTracks: queue,
+      startIndex: 0,
+    );
+  }
+
+  Future<void> _runPlay(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    try {
+      await action();
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${tr(context, 'mobile-playback-failed')}: $error'),
+        ),
+      );
+    }
+  }
+
+  Widget? _subtitleFor(YouTubePlaylistItem track) {
+    final parts = <String>[
+      if (track.channelTitle != null) track.channelTitle!,
+      if (track.duration != null) _formatDuration(track.duration!),
+    ];
+    return parts.isEmpty ? null : Text(parts.join(' · '));
+  }
+
+  static String _formatDuration(Duration duration) {
+    final hours = duration.inHours;
+    final minutes = duration.inMinutes.remainder(60);
+    final seconds = duration.inSeconds.remainder(60);
+    final mm = hours > 0 ? minutes.toString().padLeft(2, '0') : '$minutes';
+    final ss = seconds.toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:$mm:$ss' : '$minutes:$ss';
   }
 
   Future<void> _create() async {
@@ -191,8 +279,38 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                       final tracks = auth.youtubeItemsFor(playlist.id);
                       return ExpansionTile(
                         key: ValueKey(playlist.id),
-                        title: Text(playlist.title),
-                        subtitle: Text('${tr(context, 'mobile-youtube-items')}: ${playlist.itemCount}'),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    playlist.isLikedMusic
+                                        ? tr(context, 'mobile-youtube-liked')
+                                        : playlist.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    '${tr(context, 'mobile-youtube-items')}: ${playlist.itemCount}',
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              tooltip: tr(context, 'mobile-play-playlist'),
+                              onPressed: tracks.isEmpty
+                                  ? null
+                                  : () => _runPlay(
+                                      context,
+                                      () => _playPlaylist(tracks),
+                                    ),
+                            ),
+                          ],
+                        ),
                         children: [
                           if (tracks.isEmpty)
                             ListTile(title: Text(tr(context, playlist.itemCount == 0
@@ -200,9 +318,19 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                                 : 'mobile-youtube-unavailable'))),
                           for (final track in tracks)
                             ListTile(
-                              title: Text(track.title),
-                              subtitle: track.channelTitle == null
-                                  ? null : Text(track.channelTitle!),
+                              leading: _TrackArtwork(url: track.thumbnailUrl),
+                              title: Text(
+                                track.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: _subtitleFor(track),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                tooltip: tr(context, 'mobile-play-track'),
+                                onPressed: () =>
+                                    _runPlay(context, () => _playSyncedTrack(track)),
+                              ),
                             ),
                         ],
                       );
@@ -547,6 +675,36 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                         ),
                   ],
                 ),
+    );
+  }
+}
+
+/// Square track artwork with a graceful fallback when no thumbnail exists
+/// or the network image fails to load.
+class _TrackArtwork extends StatelessWidget {
+  const _TrackArtwork({this.url});
+
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Icon(
+      Icons.music_note_rounded,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    final source = url;
+    if (source == null || source.isEmpty) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Image.network(
+          source,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      ),
     );
   }
 }

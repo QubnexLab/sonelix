@@ -234,6 +234,121 @@ void main() {
   });
 
   testWidgets(
+    'music rows show artist, duration and working play actions',
+    (tester) async {
+      final played = <String>[];
+      final playedAll = <List<YouTubePlaylistItem>>[];
+      final auth = service(
+        (r) async => http.Response(
+          r.url.path.endsWith('/playlists')
+              ? '{"items":[{"id":"pl","snippet":{"title":"My channel"},"contentDetails":{"itemCount":1}}]}'
+              : '{"items":[{"snippet":{"title":"First track","resourceId":{"videoId":"v"},"videoOwnerChannelTitle":"Artist","thumbnails":{"medium":{"url":"https://img.test/a.jpg"}}},"contentDetails":{"duration":"PT3M24S"}}]}',
+          200,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PlaylistsScreen(
+            auth: auth,
+            onPlayTrack: (t) async => played.add(t.videoId),
+            onPlayPlaylist: (ts) async => playedAll.add(ts),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('My channel'));
+      await tester.pumpAndSettle();
+      expect(find.text('First track'), findsOneWidget);
+      expect(find.text('Artist · 3:24'), findsOneWidget);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      expect(played, ['v']);
+      await tester.tap(find.byTooltip('Play all'));
+      await tester.pumpAndSettle();
+      expect(playedAll.single.single.videoId, 'v');
+      expect(find.byType(Image), findsOneWidget);
+    },
+  );
+
+  test('liked music appears through the official LL playlist', () async {
+    final auth = service((r) async {
+      if (r.url.path.endsWith('/channels')) {
+        return http.Response(
+          '{"items":[{"contentDetails":{"relatedPlaylists":{"likes":"LL"}}}]}',
+          200,
+        );
+      }
+      if (r.url.path.endsWith('/playlists')) {
+        return http.Response(
+          '{"items":[{"id":"pl","snippet":{"title":"Own"},"contentDetails":{"itemCount":1}}]}',
+          200,
+        );
+      }
+      final liked = r.url.queryParameters['playlistId'] == 'LL';
+      return http.Response(
+        jsonEncode({
+          'items': [
+            {
+              'snippet': {
+                'title': liked ? 'Liked song' : 'Own song',
+                'resourceId': {'videoId': 'v'},
+              },
+            },
+          ],
+        }),
+        200,
+      );
+    });
+    await auth.initialize();
+    await waitFor(() => !auth.syncingGoogle);
+    expect(
+      auth.youtubePlaylists.map((p) => p.id),
+      containsAll(<String>['pl', 'LL']),
+    );
+    expect(
+      auth.youtubePlaylists.firstWhere((p) => p.isLikedMusic).itemCount,
+      1,
+    );
+    expect(auth.youtubeItemsFor('LL').single.title, 'Liked song');
+    expect(auth.lastGoogleSummary!.playlistCount, 2);
+    expect(auth.lastGoogleSummary!.trackCount, 2);
+  });
+
+  test('a denied liked-playlist read never fails the sync', () async {
+    final auth = service((r) async {
+      if (r.url.path.endsWith('/channels')) {
+        return http.Response(
+          '{"items":[{"contentDetails":{"relatedPlaylists":{"likes":"LL"}}}]}',
+          200,
+        );
+      }
+      if (r.url.queryParameters['playlistId'] == 'LL') {
+        return http.Response('{"error":{"message":"forbidden"}}', 403);
+      }
+      if (r.url.path.endsWith('/playlists')) {
+        return http.Response(
+          '{"items":[{"id":"pl","snippet":{"title":"Own"},"contentDetails":{"itemCount":1}}]}',
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'items': [
+            {
+              'snippet': {'title': 'Own song', 'resourceId': {'videoId': 'v'}},
+            },
+          ],
+        }),
+        200,
+      );
+    });
+    await auth.initialize();
+    await waitFor(() => !auth.syncingGoogle);
+    expect(auth.googleSyncError, isNull);
+    expect(auth.youtubePlaylists.single.id, 'pl');
+  });
+
+  testWidgets(
     'YouTube error retries into an empty channel without hiding local lists',
     (tester) async {
       var denied = true;

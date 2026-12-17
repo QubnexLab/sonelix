@@ -12,17 +12,15 @@
   </p>
 
   <p>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;Â·&nbsp;
-    <a href="docs/install.md">Install</a> &nbsp;Â·&nbsp;
-    <a href="docs/features.md">Features</a> &nbsp;Â·&nbsp;
-    <a href="docs/updating.md">Updating</a> &nbsp;Â·&nbsp;
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;·&nbsp;
+    <a href="docs/install.md">Install</a> &nbsp;·&nbsp;
+    <a href="docs/features.md">Features</a> &nbsp;·&nbsp;
+    <a href="docs/updating.md">Updating</a> &nbsp;·&nbsp;
     <a href="mobile/README.md">Build from source</a>
   </p>
 </div>
 
-<p align="center">
-  <img src="docs/readme/sonelix/home.png" alt="Sonelix Home showing recently played music, song mixes and the mini player" width="330">
-</p>
+**[▶ Watch the Android demo · 6:38](https://qubnexlab.github.io/sonelix/#screenshots)**
 
 Sonelix brings the music you already listen to on YouTube Music to a fast native Android app. It is built with Flutter for the interface and the same Rust engine that powers the [ytm-rs](https://github.com/grapedjuice/ytm-rs) desktop app, so browsing, playback and media controls do not depend on a web wrapper.
 
@@ -31,31 +29,9 @@ Sonelix runs as a guest. It browses the public YouTube Music catalog without a G
 > [!IMPORTANT]
 > Sonelix is an independent project. It is not affiliated with, endorsed by, or supported by Google or YouTube. Use of YouTube Music is subject to the provider's terms. See [Attribution](ATTRIBUTION.md).
 
-## Screenshots
+## App demo
 
-| Home | Library | Explore |
-| :---: | :---: | :---: |
-| <img src="docs/readme/sonelix/after-home.png" alt="Home with recently played shelves, mood chips and mini player" width="300"> | <img src="docs/readme/sonelix/after-library.png" alt="Local audio library with tabs, stat cards and track rows" width="300"> | <img src="docs/readme/sonelix/after-explore.png" alt="Explore mood shelves with section headers" width="300"> |
-
-| History | Favorites | Playlists |
-| :---: | :---: | :---: |
-| <img src="docs/readme/sonelix/after-history.png" alt="Listening history with filters and stats" width="300"> | <img src="docs/readme/sonelix/after-favorites.png" alt="Favorites list with swipe-to-remove" width="300"> | <img src="docs/readme/sonelix/after-playlists.png" alt="Playlists grid with artwork cards" width="300"> |
-
-| Insights | Collection |
-| :---: | :---: |
-| <img src="docs/readme/sonelix/after-insights.png" alt="Insights statistics and listening charts" width="300"> | <img src="docs/readme/sonelix/after-collection.png" alt="Collection screen with artist/album/song pages" width="300"> |
-
-| **Sonelix Signature** | **Immersive Artwork** | **Minimal** |
-| :---: | :---: | :---: |
-| <img src="docs/readme/sonelix/after-nowplaying-signature.png" alt="Now Playing: Sonelix Signature layout with adaptive wash and Hero artwork" width="300"> | <img src="docs/readme/sonelix/after-nowplaying-immersive.png" alt="Now Playing: Immersive Artwork layout with full-bleed blurred art and tonal scrim" width="300"> | <img src="docs/readme/sonelix/after-nowplaying-minimal.png" alt="Now Playing: Minimal layout, typography-first, tiny cover" width="300"> |
-
-| **Material Expressive** | **Compact Classic** |
-| :---: | :---: |
-| <img src="docs/readme/sonelix/after-nowplaying-material.png" alt="Now Playing: Material Expressive layout with tonal blobs and pill progress" width="300"> | <img src="docs/readme/sonelix/after-nowplaying-compact.png" alt="Now Playing: Compact Classic layout, dense row and slim progress" width="300"> |
-
-| **Theme Preview: Light** | **Theme Preview: Dark** | **Theme Preview: AMOLED** |
-| :---: | :---: | :---: |
-| <img src="docs/readme/sonelix/theme_previews_light.png" alt="13-theme palette grid, light mode" width="300"> | <img src="docs/readme/sonelix/theme_previews_dark.png" alt="13-theme palette grid, dark mode" width="300"> | <img src="docs/readme/sonelix/component_gallery_amoled_hc.png" alt="AMOLED + High Contrast theme variants" width="300"> |
+[Watch Sonelix in your browser](https://qubnexlab.github.io/sonelix/#screenshots) or [download the silent MP4](https://raw.githubusercontent.com/QubnexLab/sonelix/main/docs/sonelix-demo.mp4) (5.8 MiB).
 
 ## Features
 

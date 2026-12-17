@@ -64,6 +64,7 @@ class UpdateController extends ChangeNotifier {
   DateTime _lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
   String? _verifiedApkPath;
   String? _verifiedApkVersion;
+  String? _verifiedApkSha256;
 
   UpdatePhase get phase => _phase;
   UpdateRelease? get release => _release;
@@ -129,6 +130,7 @@ class UpdateController extends ChangeNotifier {
           : DateTime.fromMillisecondsSinceEpoch(millis);
       _verifiedApkPath = prefs.getString('update_verified_apk_path');
       _verifiedApkVersion = prefs.getString('update_verified_apk_version');
+      _verifiedApkSha256 = prefs.getString('update_verified_apk_sha256');
     } catch (_) {
       // Defaults remain usable if preferences are unavailable.
     }
@@ -300,33 +302,9 @@ class UpdateController extends ChangeNotifier {
           retryable: false,
         );
       }
-      final actual = await _fileSha256(apkPath);
-      if (actual != expected) {
-        throw const UpdateDownloadException(
-          'Checksum mismatch. The download was rejected.',
-          retryable: false,
-        );
-      }
-      final verification = await _platform.verifyApk(
-        path: apkPath,
-        expectedPackageId: packageId,
-        minVersionCode: UpdateService.requiredVersionCode(
-          release.version,
-          currentVersionCode,
-        ),
-        expectedSignerSha256: _appInfo?.signerSha256 ?? '',
-      );
-      if (!verification.valid) {
-        throw UpdateDownloadException(
-          verification.error?.isNotEmpty == true
-              ? verification.error!
-              : 'APK verification failed. The download was rejected.',
-          retryable: false,
-        );
-      }
-
+      await _verifyDownload(apkPath, release.version, expected);
       await _saveVerifiedDownload(apkPath, release.version, expected);
-      await installVerifiedDownload();
+      await _openInstaller(apkPath);
     } on UpdateCancelled {
       _phase = UpdatePhase.available;
       _message = 'Download cancelled.';
@@ -350,6 +328,29 @@ class UpdateController extends ChangeNotifier {
     }
   }
 
+  Future<void> _verifyDownload(String path, String version, String? expected) async {
+    if (expected == null || await _fileSha256(path) != expected) {
+      throw const UpdateDownloadException(
+        'Checksum mismatch. The download was rejected.',
+        retryable: false,
+      );
+    }
+    final verification = await _platform.verifyApk(
+      path: path,
+      expectedPackageId: packageId,
+      minVersionCode: UpdateService.requiredVersionCode(version, currentVersionCode),
+      expectedSignerSha256: _appInfo?.signerSha256 ?? '',
+    );
+    if (!verification.valid) {
+      throw UpdateDownloadException(
+        verification.error?.isNotEmpty == true
+            ? verification.error!
+            : 'APK verification failed. The download was rejected.',
+        retryable: false,
+      );
+    }
+  }
+
   Future<void> installVerifiedDownload() async {
     await initialize();
     final release = _release;
@@ -361,6 +362,25 @@ class UpdateController extends ChangeNotifier {
       return;
     }
     final apkPath = _verifiedApkPath!;
+    try {
+      await _verifyDownload(apkPath, release.version, _verifiedApkSha256);
+    } catch (e) {
+      _verifiedApkPath = null;
+      _verifiedApkVersion = null;
+      _verifiedApkSha256 = null;
+      await _clearVerifiedDownloadPrefs();
+      _phase = UpdatePhase.error;
+      _error = e is UpdateDownloadException
+          ? e.message
+          : 'APK verification failed. The download was rejected.';
+      _message = null;
+      notifyListeners();
+      return;
+    }
+    await _openInstaller(apkPath);
+  }
+
+  Future<void> _openInstaller(String apkPath) async {
     _phase = UpdatePhase.installing;
     _message = 'Opening the Android installer...';
     _error = null;
@@ -477,6 +497,7 @@ class UpdateController extends ChangeNotifier {
   Future<void> _saveVerifiedDownload(String path, String version, String sha256) async {
     _verifiedApkPath = path;
     _verifiedApkVersion = version;
+    _verifiedApkSha256 = sha256;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('update_verified_apk_path', path);

@@ -413,6 +413,31 @@ void main() {
     expect(controller.message, contains('Installer opened'));
   });
 
+  for (final changedFile in [true, false]) {
+    test('install retry rejects a changed ${changedFile ? "APK" : "signer"}', () async {
+      downloader.apkBytes = utf8.encode('original');
+      downloader.sumsContent =
+          '${sha256.convert(downloader.apkBytes)}  Sonelix-Android-universal.apk\n';
+      platform.installNeedsPermission = true;
+      source.result = UpdateCheckResult(latest: releaseWithAssets(version: '1.1.7'), updateAvailable: true);
+      await controller.initialize();
+      await controller.checkForUpdates();
+      await controller.downloadAndInstall();
+      platform.installedPath = null;
+      platform.installNeedsPermission = false;
+      if (changedFile) {
+        await File(controller.verifiedApkPath!).writeAsString('changed');
+      } else {
+        platform.verifyValid = false;
+        platform.verifyError = 'Signer mismatch';
+      }
+      await controller.installVerifiedDownload();
+      expect(platform.installedPath, isNull);
+      expect(controller.phase, UpdatePhase.error);
+      expect(controller.hasVerifiedDownload, isFalse);
+    });
+  }
+
   test('permission-needed install keeps verified download ready', () async {
     final bytes = utf8.encode('apk-bytes');
     final digest = sha256.convert(bytes).toString();

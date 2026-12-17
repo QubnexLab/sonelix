@@ -101,6 +101,7 @@ class FakeDownloader implements ApkDownloader {
   int calls = 0;
   List<int> apkBytes = const [];
   String? sumsContent;
+  List<int>? sumsBytes;
 
   @override
   Future<String> download(
@@ -111,7 +112,9 @@ class FakeDownloader implements ApkDownloader {
   }) async {
     calls++;
     if (cancelToken.isCancelled) throw const UpdateCancelled();
-    final bytes = asset.isApk ? apkBytes : utf8.encode(sumsContent ?? '');
+    final bytes = asset.isApk
+        ? apkBytes
+        : (sumsBytes ?? utf8.encode(sumsContent ?? ''));
     final file = File(destPath);
     await file.parent.create(recursive: true);
     await file.writeAsBytes(bytes);
@@ -253,6 +256,53 @@ void main() {
     await controller.downloadAndInstall();
     expect(controller.phase, UpdatePhase.error);
     expect(controller.error, contains('Checksum mismatch'));
+    expect(platform.installedPath, isNull);
+  });
+
+  test('malformed checksum manifest is rejected with a clear message', () async {
+    final bytes = utf8.encode('fake-apk-content');
+    downloader.apkBytes = bytes;
+    downloader.sumsContent =
+        '${'a' * 64}\nSonelix-Android-universal.apk\n';
+    source.result = UpdateCheckResult(
+      latest: releaseWithAssets(),
+      updateAvailable: true,
+    );
+    await controller.initialize();
+    await controller.downloadAndInstall();
+    expect(controller.phase, UpdatePhase.error);
+    expect(controller.error, contains('malformed'));
+    expect(platform.installedPath, isNull);
+  });
+
+  test('checksum manifest that omits the APK names what it lists', () async {
+    final bytes = utf8.encode('fake-apk-content');
+    downloader.apkBytes = bytes;
+    downloader.sumsContent = '${'a' * 64}  other.apk\n';
+    source.result = UpdateCheckResult(
+      latest: releaseWithAssets(),
+      updateAvailable: true,
+    );
+    await controller.initialize();
+    await controller.downloadAndInstall();
+    expect(controller.phase, UpdatePhase.error);
+    expect(controller.error, contains('does not list Sonelix-Android-universal.apk'));
+    expect(controller.error, contains('other.apk'));
+    expect(platform.installedPath, isNull);
+  });
+
+  test('non-UTF-8 checksum file is rejected before verification', () async {
+    final bytes = utf8.encode('fake-apk-content');
+    downloader.apkBytes = bytes;
+    downloader.sumsBytes = const [0xC3, 0x28];
+    source.result = UpdateCheckResult(
+      latest: releaseWithAssets(),
+      updateAvailable: true,
+    );
+    await controller.initialize();
+    await controller.downloadAndInstall();
+    expect(controller.phase, UpdatePhase.error);
+    expect(controller.error, contains('not valid UTF-8'));
     expect(platform.installedPath, isNull);
   });
 

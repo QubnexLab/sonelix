@@ -258,15 +258,118 @@ class UpdateService implements ReleaseSource {
     return int.tryParse(parts[1].trim());
   }
 
-  static String? parseSha256SumFile(String contents, String assetName) {
-    for (final line in const LineSplitter().convert(contents)) {
-      final match = RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$')
-          .firstMatch(line.trim());
-      if (match == null) continue;
-      final name = match.group(2)!.trim().split('/').last;
-      if (name == assetName) return match.group(1)!.toLowerCase();
+  /// Parses the raw `SHA256SUMS.txt` asset.
+  ///
+  /// Release manifests are UTF-8 without a BOM, one `hash  filename` line per
+  /// artifact. A UTF-16 BOM is decoded so a manifest produced by a Windows
+  /// toolchain can still be inspected, but the layout is still validated line
+  /// by line and never relaxed.
+  static Sha256Manifest parseSha256ManifestBytes(List<int> bytes) {
+    if (bytes.isEmpty) {
+      return const Sha256Manifest(
+        entries: {},
+        nonEmptyLines: 0,
+        malformedLines: 0,
+      );
     }
-    return null;
+    String contents;
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xEF &&
+        bytes[1] == 0xBB &&
+        bytes[2] == 0xBF) {
+      contents = _decodeUtf8(bytes.sublist(3));
+    } else if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      contents = _decodeUtf16(bytes.sublist(2), littleEndian: true);
+    } else if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      contents = _decodeUtf16(bytes.sublist(2), littleEndian: false);
+    } else {
+      contents = _decodeUtf8(bytes);
+    }
+    return parseSha256Manifest(contents);
+  }
+
+  static String _decodeUtf8(List<int> bytes) {
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      throw const FormatException(
+        'SHA256SUMS.txt is not valid UTF-8 text, so the update cannot be verified.',
+      );
+    }
+  }
+
+  static String _decodeUtf16(List<int> bytes, {required bool littleEndian}) {
+    final units = <int>[];
+    for (var i = 0; i + 1 < bytes.length; i += 2) {
+      units.add(
+        littleEndian
+            ? bytes[i] | (bytes[i + 1] << 8)
+            : (bytes[i] << 8) | bytes[i + 1],
+      );
+    }
+    return String.fromCharCodes(units);
+  }
+
+  /// Parses manifest text into per-file SHA-256 entries.
+  static Sha256Manifest parseSha256Manifest(String contents) {
+    final entries = <String, String>{};
+    var nonEmpty = 0;
+    var malformed = 0;
+    for (final rawLine in const LineSplitter().convert(contents)) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      nonEmpty++;
+      final match = RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$').firstMatch(line);
+      if (match == null) {
+        malformed++;
+        continue;
+      }
+      final name = match.group(2)!.trim().split('/').last;
+      entries.putIfAbsent(name, () => match.group(1)!.toLowerCase());
+    }
+    return Sha256Manifest(
+      entries: entries,
+      nonEmptyLines: nonEmpty,
+      malformedLines: malformed,
+    );
+  }
+
+  /// Returns the lowercase SHA-256 for [assetName], or null when absent or malformed.
+  static String? parseSha256SumFile(String contents, String assetName) {
+    return parseSha256Manifest(contents).hashFor(assetName);
+  }
+}
+
+/// A parsed `SHA256SUMS.txt` manifest with diagnostics for error messages.
+class Sha256Manifest {
+  final Map<String, String> entries;
+  final int nonEmptyLines;
+  final int malformedLines;
+
+  const Sha256Manifest({
+    required this.entries,
+    required this.nonEmptyLines,
+    required this.malformedLines,
+  });
+
+  String? hashFor(String assetName) => entries[assetName];
+
+  /// A user-facing explanation for why [assetName] cannot be verified.
+  String describeMissing(String assetName) {
+    if (nonEmptyLines == 0) {
+      return 'The release checksum file (SHA256SUMS.txt) is empty, so the update cannot be verified.';
+    }
+    if (entries.isEmpty) {
+      return 'The release checksum file (SHA256SUMS.txt) is malformed: none of its '
+          '$nonEmptyLines non-empty lines look like "<64-character sha256>  <filename>". '
+          'The update was rejected.';
+    }
+    if (malformedLines > 0) {
+      return 'The release checksum file (SHA256SUMS.txt) does not list $assetName '
+          '($malformedLines of $nonEmptyLines lines were malformed). The update was rejected.';
+    }
+    return 'The release checksum file (SHA256SUMS.txt) does not list $assetName. '
+        'It lists: ${entries.keys.join(', ')}. The update was rejected.';
   }
 }
 

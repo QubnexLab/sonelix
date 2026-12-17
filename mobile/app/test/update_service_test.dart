@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ytm_mobile/src/update/update_service.dart';
 
@@ -56,6 +58,78 @@ void main() {
       good,
     );
     expect(UpdateService.parseSha256SumFile(sum, 'Other.apk'), isNull);
+  });
+
+  group('checksum manifest parsing', () {
+    const apk = 'app-release.apk';
+    const hash =
+        '2df2495d32a965c227e0bd6e9d6caa165b25b6ff8064e789ecdc1cd2e0e58d8a';
+
+    test('accepts the published 82-byte v1.2.0+13 manifest', () {
+      final bytes = utf8.encode('$hash  app-release.apk\n');
+      expect(bytes.length, 82);
+      final manifest = UpdateService.parseSha256ManifestBytes(bytes);
+      expect(manifest.hashFor(apk), hash);
+      expect(manifest.malformedLines, 0);
+
+      // The 1.1.8 updater (unchanged parser since 1.1.7) matches lines with
+      // ^([a-fA-F0-9]{64})\s+\*?(.+)$ and splits the filename on '/'.
+      final legacy = RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$');
+      final match = legacy.firstMatch(utf8.decode(bytes).trim());
+      expect(match?.group(1)?.toLowerCase(), hash);
+      expect(match?.group(2)?.trim().split('/').last, apk);
+    });
+
+    test('strips a UTF-8 BOM and accepts CRLF', () {
+      final bytes = [0xEF, 0xBB, 0xBF, ...utf8.encode('$hash  $apk\r\n')];
+      final manifest = UpdateService.parseSha256ManifestBytes(bytes);
+      expect(manifest.hashFor(apk), hash);
+    });
+
+    test('decodes UTF-16 with BOM but still requires hash and name on one line', () {
+      List<int> utf16Le(String text) {
+        final bytes = <int>[0xFF, 0xFE];
+        for (final unit in text.codeUnits) {
+          bytes.add(unit & 0xFF);
+          bytes.add((unit >> 8) & 0xFF);
+        }
+        return bytes;
+      }
+
+      final ok = UpdateService.parseSha256ManifestBytes(
+        utf16Le('$hash  $apk\n'),
+      );
+      expect(ok.hashFor(apk), hash);
+
+      // The broken 168-byte asset had the hash and filename on separate lines.
+      final broken = UpdateService.parseSha256ManifestBytes(
+        utf16Le('$hash\r\n$apk\r\n'),
+      );
+      expect(broken.hashFor(apk), isNull);
+      expect(broken.entries, isEmpty);
+      expect(broken.malformedLines, 2);
+      expect(broken.describeMissing(apk), contains('malformed'));
+    });
+
+    test('rejects non-UTF-8 bytes and reports the problem', () {
+      expect(
+        () => UpdateService.parseSha256ManifestBytes([0xC3, 0x28]),
+        throwsFormatException,
+      );
+      expect(
+        UpdateService.parseSha256ManifestBytes(const []).describeMissing(apk),
+        contains('empty'),
+      );
+    });
+
+    test('describeMissing names the listed assets when the target is absent', () {
+      final manifest = UpdateService.parseSha256ManifestBytes(
+        utf8.encode('$hash  other.apk\n'),
+      );
+      final message = manifest.describeMissing(apk);
+      expect(message, contains('does not list app-release.apk'));
+      expect(message, contains('other.apk'));
+    });
   });
 
   test('fromGitHubJson parses release metadata and assets', () {
@@ -168,6 +242,42 @@ void main() {
         UpdateService.selectLatest(const [], includePrerelease: true),
         isNull,
       );
+    });
+
+    test('a 1.3.0 release with split APKs and an AAB selects the universal APK', () {
+      final manifest = UpdateService.parseSha256ManifestBytes(
+        utf8.encode(
+          '${'1' * 64}  Sonelix-Android-universal.apk\n'
+          '${'2' * 64}  Sonelix-Android-arm64-v8a.apk\n'
+          '${'3' * 64}  Sonelix-Android-x86_64.apk\n'
+          '${'4' * 64}  Sonelix-Android.aab\n',
+        ),
+      );
+      final candidate = UpdateRelease(
+        tag: 'v1.3.0+14',
+        version: '1.3.0+14',
+        notes: '',
+        htmlUrl: 'https://example.invalid/v1.3.0',
+        prerelease: true,
+        assets: [
+          asset('Sonelix-Android-universal.apk'),
+          asset('Sonelix-Android-arm64-v8a.apk'),
+          asset('Sonelix-Android-x86_64.apk'),
+          asset('Sonelix-Android.aab'),
+          asset('SHA256SUMS.txt'),
+        ],
+      );
+      final selected = UpdateService.selectLatest([
+        candidate,
+        release('1.2.0+13', prerelease: true),
+      ], includePrerelease: true);
+      expect(selected?.version, '1.3.0+14');
+      expect(selected?.apkAsset?.name, 'Sonelix-Android-universal.apk');
+      expect(
+        manifest.hashFor(selected!.apkAsset!.name),
+        '1' * 64,
+      );
+      expect(UpdateService.isNewer('1.3.0+14', '1.2.0+13'), isTrue);
     });
   });
 }

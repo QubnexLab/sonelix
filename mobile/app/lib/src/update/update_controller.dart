@@ -285,13 +285,18 @@ class UpdateController extends ChangeNotifier {
       _message = 'Verifying SHA-256, package, version and signing certificate...';
       notifyListeners();
 
-      final expected = UpdateService.parseSha256SumFile(
-        await File(sumsPath).readAsString(),
-        apk.name,
-      );
+      final Sha256Manifest manifest;
+      try {
+        manifest = UpdateService.parseSha256ManifestBytes(
+          await File(sumsPath).readAsBytes(),
+        );
+      } on FormatException catch (e) {
+        throw UpdateDownloadException(e.message, retryable: false);
+      }
+      final expected = manifest.hashFor(apk.name);
       if (expected == null) {
-        throw const UpdateDownloadException(
-          'SHA256SUMS.txt does not contain this APK.',
+        throw UpdateDownloadException(
+          manifest.describeMissing(apk.name),
           retryable: false,
         );
       }

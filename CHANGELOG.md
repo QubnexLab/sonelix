@@ -2,6 +2,11 @@
 
 All notable changes to Sonelix are recorded here. Releases before 1.1.7 were internal development builds and were not distributed publicly.
 
+## 1.3.2+16 (unreleased)
+
+- Music-only synced playlists: tracks are kept only when YouTube's official Music category (10) says so; playlists without music are omitted. Synced rows now show artwork, title, artist and duration, with per-track Play and playlist Play-all through the existing engine streaming path.
+- Liked music: the official `channels.list` -> `relatedPlaylists.likes` ("LL") route adds a "Liked music" playlist, music-filtered like owned playlists. A refused or empty liked read never fails the sync. The YouTube Music library itself has no official API and is not accessed (see `mobile/docs/youtube-library-access.md`).
+
 ## 1.3.1+15 (unreleased)
 
 - Expand synced YouTube playlists to see tracks separately from local playlists. Discard pending sync results when switching accounts or disconnecting.

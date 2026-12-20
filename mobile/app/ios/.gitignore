@@ -32,3 +32,8 @@ Runner/GeneratedPluginRegistrant.*
 !default.mode2v3
 !default.pbxuser
 !default.perspectivev3
+
+# Rust FFI build output (build-ios.sh)
+RustFFI/iphoneos/
+RustFFI/iphonesimulator/
+RustFFI/ytm_mobile_ffi.xcframework/

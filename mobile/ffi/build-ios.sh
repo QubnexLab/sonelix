@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Build the Rust FFI library for iOS and package it as an XCFramework that the
-# CocoaPods podspec in mobile/app/ios/RustFFI links into Runner.
+# Build the Rust FFI library for iOS: one static archive for the device SDK and
+# one for the simulator SDK, under mobile/app/ios/RustFFI/<sdk>/. Runner links
+# the matching slice from its xcconfig.
 #
 # macOS only: the iOS targets need Apple's SDK and linker, so this cannot run on
-# Windows. CI (.github/workflows/mobile.yml) is the verification path.
+# Windows. CI (.github/workflows/sonelix-ios-ci.yml) is the verification path.
 #
 # Usage: ./build-ios.sh [--debug]
 set -euo pipefail
@@ -42,16 +43,11 @@ for target in "${TARGETS[@]}"; do
   fi
 done
 
-FRAMEWORK="$OUT_DIR/ytm_mobile_ffi.xcframework"
-rm -rf "$FRAMEWORK"
-mkdir -p "$OUT_DIR"
+# The app links the slice for the SDK it is building (see Flutter/Debug.xcconfig
+# and Release.xcconfig). A static-library XCFramework through CocoaPods did not
+# link, so the two archives are placed under the SDK name the linker expands.
+mkdir -p "$OUT_DIR/iphoneos" "$OUT_DIR/iphonesimulator"
+cp "target/aarch64-apple-ios/$PROFILE/libytm_mobile_ffi.a" "$OUT_DIR/iphoneos/"
+cp "target/aarch64-apple-ios-sim/$PROFILE/libytm_mobile_ffi.a" "$OUT_DIR/iphonesimulator/"
 
-ARGS=()
-for target in "${TARGETS[@]}"; do
-  ARGS+=(-library "target/$target/$PROFILE/libytm_mobile_ffi.a" -headers "include")
-done
-
-echo "==> Creating $FRAMEWORK"
-xcodebuild -create-xcframework "${ARGS[@]}" -output "$FRAMEWORK"
-
-echo "Done. Run 'flutter build ios' from mobile/app (CocoaPods links the XCFramework)."
+echo "Done. Run 'flutter build ios' from mobile/app."

@@ -6,10 +6,10 @@ Licensed GPL-3.0-only, same as the upstream ytm-rs project.
 
 ## Layout
 
-- `mobile/rust` — engine core (rlib) reused by host tests and by the FFI crate.
-- `mobile/ffi` — cdylib for Android, staticlib for iOS, plus the ABI and log setup.
-- `mobile/app` — Flutter app: Dart UI, just_audio playback, audio_service media session, platform keystore access.
-- `mobile/tool` — release verification helpers used by local builds and CI.
+- `mobile/rust` â€” engine core (rlib) reused by host tests and by the FFI crate.
+- `mobile/ffi` â€” cdylib for Android, staticlib for iOS, plus the ABI and log setup.
+- `mobile/app` â€” Flutter app: Dart UI, just_audio playback, audio_service media session, platform keystore access.
+- `mobile/tool` â€” release verification helpers used by local builds and CI.
 
 ## Android
 
@@ -97,12 +97,12 @@ iOS builds require macOS; nothing iOS-related can be compiled on Windows. `.gith
 
 ```bash
 cd mobile/ffi
-bash build-ios.sh       # device + Apple Silicon simulator, creates XCFramework
+bash build-ios.sh       # device + Apple Silicon simulator static libraries
 cd ../app
 flutter build ios --simulator --debug
 ```
 
-- `ios/RustFFI/ytm_mobile_ffi.podspec` links the XCFramework into Runner.
+- `ios/Flutter/Debug.xcconfig` and `Release.xcconfig` link `ios/RustFFI/<sdk>/libytm_mobile_ffi.a` into Runner.
 - Dart uses `DynamicLibrary.executable()` because the engine is static.
 - `UIBackgroundModes=audio`, AVAudioSession via `audio_session`, Now Playing via `audio_service`, Keychain via `flutter_secure_storage`.
 - CI signs an IPA only when `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` and `IOS_TEAM_ID` secrets are present; otherwise it uploads an unsigned app.
@@ -118,12 +118,12 @@ In the guest Library, **Open local audio** selects one or more audio files throu
 
 ## Connected accounts, guest mode and privacy
 
-Mobile runs in guest mode unless the listener connects a provider from **Settings → Connected accounts**. Guest browsing, playback, the local library, favorites, history and the queue stay in app-private storage and need no account. The previous embedded cookie-export sign-in was not a supported authorization flow; startup still deletes the legacy secure-storage entry and WebView cookies without restoring that session.
+Mobile runs in guest mode unless the listener connects a provider from **Settings â†’ Connected accounts**. Guest browsing, playback, the local library, favorites, history and the queue stay in app-private storage and need no account. The previous embedded cookie-export sign-in was not a supported authorization flow; startup still deletes the legacy secure-storage entry and WebView cookies without restoring that session.
 
 Account connections use official provider APIs only:
 
-- **Spotify** — Browser-based Authorization Code with PKCE (S256), fresh state per attempt and `sonelix://oauth/spotify` callback. Sign-in and session restoration trigger a read-only sync. `playlist-read-private` reads playlist metadata, and `user-library-read` reads the saved-track total with `GET /v1/me/tracks?limit=1`. Disconnect clears local credentials and counts. Remove the grant from Spotify's account settings to revoke it at the provider.
-- **Google / YouTube Music** — Google Sign-In with the Web application client ID `345171866611-9nvg6gd9g18ohaorlp4qnrnplmf2or7t.apps.googleusercontent.com` as `serverClientId` and the read-only `https://www.googleapis.com/auth/youtube.readonly` scope. YouTube sync only issues `GET` requests to `playlists` and `playlistItems`, follows `nextPageToken` until the API stops returning one, restores the session at startup, retries once after a silent token refresh on HTTP 401, and revokes the grant with `disconnect()` when disconnecting or switching accounts.
+- **Spotify** â€” Browser-based Authorization Code with PKCE (S256), fresh state per attempt and `sonelix://oauth/spotify` callback. Sign-in and session restoration trigger a read-only sync. `playlist-read-private` reads playlist metadata, and `user-library-read` reads the saved-track total with `GET /v1/me/tracks?limit=1`. Disconnect clears local credentials and counts. Remove the grant from Spotify's account settings to revoke it at the provider.
+- **Google / YouTube Music** â€” Google Sign-In with the Web application client ID `345171866611-9nvg6gd9g18ohaorlp4qnrnplmf2or7t.apps.googleusercontent.com` as `serverClientId` and the read-only `https://www.googleapis.com/auth/youtube.readonly` scope. YouTube sync only issues `GET` requests to `playlists` and `playlistItems`, follows `nextPageToken` until the API stops returning one, restores the session at startup, retries once after a silent token refresh on HTTP 401, and revokes the grant with `disconnect()` when disconnecting or switching accounts.
 
 No OAuth client secret is embedded in the app. Tokens are kept in Android Keystore / iOS Keychain via `flutter_secure_storage`.
 
@@ -133,7 +133,7 @@ No OAuth client secret is embedded in the app. Tokens are kept in Android Keysto
 flutter run --dart-define-from-file=spotify.json
 ```
 
-The [Sonelix](https://qubnexlab.github.io/sonelix/) registration uses `sonelix://oauth/spotify`. [Personal tier](https://developer.spotify.com/documentation/web-api/concepts/access-tiers) requires Premium for the app owner and allows the owner and up to five other users added through User Management. Open Settings → Connected accounts to grant consent.
+The [Sonelix](https://qubnexlab.github.io/sonelix/) registration uses `sonelix://oauth/spotify`. [Personal tier](https://developer.spotify.com/documentation/web-api/concepts/access-tiers) requires Premium for the app owner and allows the owner and up to five other users added through User Management. Open Settings â†’ Connected accounts to grant consent.
 
 There is no analytics or telemetry SDK.
 

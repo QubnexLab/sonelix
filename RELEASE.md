@@ -124,6 +124,26 @@ Every Android build generates `sbom.cdx.json` (CycloneDX 1.5) from
 the workflow artifact and, when published, in the release. Regenerate it with
 `mobile/tool/generate_sbom.py`; its tests are in `mobile/tool/test_sbom.py`.
 
+## Evaluated: moving the updater from `sonelix-progress` to `sonelix`
+
+The installed app reads `QubnexLab/sonelix-progress` from `kUpdateRepo`. Moving
+the updater to this public repository is possible but must not strand existing
+installs:
+
+1. Keep publishing to `sonelix-progress` while an app that still reads it is in
+   the field.
+2. Ship a release whose `kUpdateRepo` points at `sonelix`, published to both
+   repositories with identical assets and checksums.
+3. Wait until the old channel has had time to install the transition release.
+4. Only then stop publishing to `sonelix-progress`. Never delete its releases.
+
+Desktop releases from `release.yml` also land in `sonelix`; the updater already
+skips releases without a usable APK and `SHA256SUMS.txt`, so they do not
+interfere. The upside of one repository is that source and mobile releases sit
+together; the risk is a missed transition, which leaves an install permanently
+on the old repository. Recommendation: stay on `sonelix-progress` until signing
+is configured and a transition release has been qualified on a device.
+
 ## Promotion to stable
 
 After device qualification:

@@ -309,6 +309,9 @@ jobs:
             sleep 30
             adb exec-out screencap -p > startup.png || true
             adb logcat -d > logcat.txt || true
+            adb shell dumpsys meminfo dev.ytmrs.ytm_mobile.dev > meminfo.txt || true
+            adb shell top -b -n 1 > top.txt || true
+            grep -E "\[startup\]" logcat.txt > startup-metrics.txt || true
             adb shell pidof dev.ytmrs.ytm_mobile.dev | tr -d '\r' | grep -q .
             grep -q "engine_init_total_ms" logcat.txt
             echo "App process is alive and the engine initialized."
@@ -321,6 +324,9 @@ jobs:
           path: |
             startup.png
             logcat.txt
+            meminfo.txt
+            top.txt
+            startup-metrics.txt
           if-no-files-found: warn
           retention-days: 14
 

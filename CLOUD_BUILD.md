@@ -36,7 +36,7 @@ artifacts 7 days, debug and smoke evidence 7-14 days. Delete old artifacts with
 | `macos-15` | macOS 15 | arm64 (Apple Silicon) | iOS and macOS desktop builds |
 | `windows-latest` | Windows Server | x64 | Windows desktop builds and Rust tests |
 
-`macos-15-intel` exists for Intel-only cases; this repository does not use it.
+`macos-15-intel` runs the Intel desktop build; `macos-15` is Apple Silicon.
 
 ## Workflow catalogue
 

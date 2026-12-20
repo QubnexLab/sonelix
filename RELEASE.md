@@ -109,6 +109,14 @@ iOS uses TestFlight or the App Store, not the APK updater.
    TestFlight as a separate approved step.
 4. Do not publish unsigned IPAs.
 
+## Known build-tool constraints
+
+- Flutter 3.50.2 requires AGP 9.1.1 or newer. The stable `flutter_inappwebview`
+  Android plugin does not support AGP 9, so the app uses the 6.2.0-beta line.
+  OAuth webview sign-in must be re-qualified on a device before a stable release.
+- `rquickjs` has no pregenerated iOS bindings; iOS builds generate them with
+  bindgen against the Xcode SDK (`mobile/ffi/build-ios.sh`).
+
 ## SBOM
 
 Every Android build generates `sbom.cdx.json` (CycloneDX 1.5) from

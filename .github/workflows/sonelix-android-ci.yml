@@ -298,25 +298,21 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # The action runs each line in its own shell, so no variable or
+          # multi-line if block survives across lines: every line must stand
+          # alone and its exit status is the check.
           script: |
             adb logcat -c || true
             adb install -r Sonelix-Android-debug-x86_64.apk
             adb shell pm list packages | grep -q dev.ytmrs.ytm_mobile.dev
             adb shell monkey -p dev.ytmrs.ytm_mobile.dev -c android.intent.category.LAUNCHER 1
             sleep 30
-            PID=$(adb shell pidof dev.ytmrs.ytm_mobile.dev | tr -d '\r' || true)
             adb exec-out screencap -p > startup.png || true
             adb logcat -d > logcat.txt || true
-            if [ -z "$PID" ]; then
-              echo "::error::The app process is not running after launch."
-              grep -E "FATAL EXCEPTION|AndroidRuntime|UnsatisfiedLinkError|signal [0-9]+|backtrace" logcat.txt | tail -60 || true
-              exit 1
-            fi
-            echo "App is running as PID $PID"
-            if grep -q "FATAL EXCEPTION" logcat.txt; then
-              grep -A20 "FATAL EXCEPTION" logcat.txt
-              exit 1
-            fi
+            adb shell pidof dev.ytmrs.ytm_mobile.dev | tr -d '\r' | grep -q .
+            grep -q "engine_init_total_ms" logcat.txt
+            echo "App process is alive and the engine initialized."
+            ! grep -q "FATAL EXCEPTION" logcat.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ always() }}

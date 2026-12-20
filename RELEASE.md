@@ -1,0 +1,151 @@
+# Release
+
+How Sonelix versions, signs and publishes builds, and how to roll one back.
+
+## Where releases live
+
+The Android in-app updater reads public GitHub Releases from
+**`QubnexLab/sonnelix-progress`** (the code constant is `kUpdateRepo` in
+`mobile/app/lib/src/update/update_constants.dart`). The source repository
+`QubnexLab/sonelix` holds the code and CI, and may also receive signed assets
+for archival, but an APK published only to `sonelix` is invisible to the
+updater.
+
+As of this writing `sonelix-progress` has releases up to `v1.2.0+13`
+(pre-release); the newest stable release is `v1.1.5`.
+
+## Versioning
+
+Three places carry the mobile version and must agree:
+
+| File | Field |
+| --- | --- |
+| `mobile/app/pubspec.yaml` | `version: 1.3.2+16` |
+| `mobile/app/lib/src/update/update_constants.dart` | `kSonelixVersion`, `kSonelixVersionName`, `kSonelixVersionCode` |
+| Release tag | `v1.3.2+16` or `v1.3.2` |
+
+Android accepts an update only when the APK's `versionCode` is at least the
+release's build number and the signer matches. Never reuse a version code for a
+different binary. The desktop Rust crate (`Cargo.toml`, `0.4.1`) versions
+independently of the mobile app.
+
+The `Version consistency` CI job and both mobile build workflows fail if the
+three mobile values disagree.
+
+## Channels
+
+| Channel | What the updater offers |
+| --- | --- |
+| Stable (default) | Releases that are not marked pre-release |
+| Beta | Stable releases plus pre-releases |
+
+A build becomes stable only after an in-place update on a physical Android
+device keeps history, favorites, playlists and settings.
+
+## Updater contract
+
+A release qualifies only when it:
+
+- is published, not a draft;
+- matches the channel;
+- carries a version tag such as `v1.3.2`;
+- includes exactly one usable APK, preferably `Sonelix-Android-universal.apk`;
+- includes `SHA256SUMS.txt` with a SHA-256 line for that APK.
+
+The app then verifies HTTPS on every redirect, the checksum, the package ID
+`dev.ytmrs.ytm_mobile`, the minimum version code and the signing certificate
+`be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57` before
+handing the file to Android's installer. Anything that fails a check is
+skipped, never installed.
+
+## Signing
+
+The official Android certificate SHA-256 is stored in
+`mobile/app/android/expected-signer.sha256`. The keystore itself is outside the
+repository.
+
+Required repository secrets (names only):
+
+- `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`,
+  `ANDROID_STORE_PASSWORD` - Android signing identity
+- `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`,
+  `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID` - Apple distribution
+  identity
+- `PROGRESS_REPO_TOKEN` - fine-grained token for `sonelix-progress` with
+  `Contents: read and write`
+
+None are configured in the repository at the time of writing, so signed
+releases are blocked until the owner adds them.
+
+## Android release runbook
+
+Preconditions: signing secrets and `PROGRESS_REPO_TOKEN` are set; the changes
+are on `main`; `flutter analyze` and `flutter test` pass.
+
+1. Bump `mobile/app/pubspec.yaml` and `update_constants.dart` together, and
+   write the release notes.
+2. Run the verification build first:
+   `gh workflow run sonelix-android-ci.yml -R QubnexLab/sonelix -f smoke_test=true`
+3. Inspect the run: ABI inventory, package identity, manifest, signer and
+   checksums must all pass. Download the emulator screenshot/log.
+4. Dispatch the release:
+   `gh workflow run sonelix-android-ci.yml -R QubnexLab/sonelix -f build_release=true -f publish_to_progress=true -f prerelease=true`
+5. Approve the `release` environment if required reviewers are configured.
+6. Verify the published release in `sonelix-progress`: `Sonelix-Android-universal.apk`
+   and `SHA256SUMS.txt` are attached, `gh release view v<version>`.
+7. Install over the previous version on a physical device and check data
+   retention before promoting to stable.
+
+The publish job runs only after a successful signed build, re-verifies the
+checksum manifest, and never attaches debug-signed or unsigned artifacts.
+
+## iOS release runbook
+
+iOS uses TestFlight or the App Store, not the APK updater.
+
+1. Configure the Apple secrets.
+2. `gh workflow run sonelix-ios-ci.yml -R QubnexLab/sonelix -f build_signed_ipa=true`
+3. Download the signed IPA artifact and upload it to App Store Connect /
+   TestFlight as a separate approved step.
+4. Do not publish unsigned IPAs.
+
+## SBOM
+
+Every Android build generates `sbom.cdx.json` (CycloneDX 1.5) from
+`Cargo.lock` files and `mobile/app/pubspec.lock`. It ships beside the APKs in
+the workflow artifact and, when published, in the release. Regenerate it with
+`mobile/tool/generate_sbom.py`; its tests are in `mobile/tool/test_sbom.py`.
+
+## Promotion to stable
+
+After device qualification:
+
+```bash
+gh release edit v<version> -R QubnexLab/sonelix-progress --prerelease=false
+```
+
+This does not rebuild anything; it only changes which channel offers the
+verified asset.
+
+## Rollback
+
+- **Stop offering a bad build:** mark it pre-release again, or delete the
+  `Sonelix-Android-universal.apk` asset. The updater skips releases it cannot
+  verify and leaves the installed app untouched.
+- **Bad build already installed:** publish a higher version code with the fix.
+  Android will not downgrade, and reinstalling an older APK requires an
+  uninstall, which deletes user data.
+- **Bad workflow change:** `git revert <commit>` and push; see
+  [CLOUD_BUILD.md](CLOUD_BUILD.md#rollback).
+- **Compromised signing key:** there is no in-place recovery. Rotate the key,
+  update `expected-signer.sha256` and the updater constant, and tell users that
+  migrating requires a backup/restore path. Treat this as an incident.
+
+Never delete a release merely because a newer one exists, and never attach a
+keystore, `key.properties`, token or user data to any release.
+
+## Licensing
+
+Sonelix is GPL-3.0-only. Every release names the source commit, and the full
+source is `QubnexLab/sonelix`. Keep the license and attribution files with the
+distributed artifacts.

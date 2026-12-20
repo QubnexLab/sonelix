@@ -1,7 +1,11 @@
 ﻿name: iOS CI (manual)
 
-# Manual-only. Nothing runs on push or pull request. macOS runners are paid, so
-# dispatch this workflow only with an approved Apple signing setup.
+# Manual iOS compilation and simulator smoke test on a GitHub-hosted macOS
+# runner. Nothing runs on push or pull request. Signed IPA steps activate only
+# when Apple signing secrets are configured.
+#
+# QubnexLab/sonelix is public, so standard macOS runners are free; the workflow
+# is still manual so a dispatch is always a deliberate choice.
 on:
   workflow_dispatch:
     inputs:
@@ -17,27 +21,48 @@ on:
         description: Mark the published release as a pre-release
         type: boolean
         default: true
+      run_simulator_test:
+        description: Boot an iPhone simulator, launch the app and capture a screenshot and logs
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  CARGO_TERM_COLOR: always
+
 jobs:
   ios:
+    name: Build and smoke test
     runs-on: macos-15
-    timeout-minutes: 75
+    timeout-minutes: 90
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          toolchain: stable
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: mobile/ffi
 
       - name: Read and validate version
         id: version
@@ -50,8 +75,9 @@ jobs:
           grep -q "const String kSonelixVersionName = '$VERSION';" mobile/app/lib/src/update/update_constants.dart
           grep -q "const int kSonelixVersionCode = $BUILD;" mobile/app/lib/src/update/update_constants.dart
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
 
-      - name: Rust FFI (device + simulator)
+      - name: Rust FFI (device + Apple Silicon simulator)
         working-directory: mobile/ffi
         run: bash ./build-ios.sh
 
@@ -67,7 +93,49 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub --reporter compact
 
-      - name: Compile unsigned iOS app
+      - name: Build simulator app
+        if: ${{ inputs.run_simulator_test }}
+        working-directory: mobile/app
+        run: flutter build ios --simulator --debug --dart-define-from-file=spotify.json
+
+      - name: Simulator startup smoke test
+        if: ${{ inputs.run_simulator_test }}
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
+          UDID=$(python3 - <<'PY'
+          import json, subprocess
+          data = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))
+          for runtime in sorted(data['devices'], reverse=True):
+              if 'iOS' not in runtime:
+                  continue
+              for device in data['devices'][runtime]:
+                  if device['name'].startswith('iPhone'):
+                      print(device['udid'])
+                      raise SystemExit(0)
+          raise SystemExit('no available iPhone simulator')
+          PY
+          )
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$UDID" dev.ytmrs.ytmMobile
+          sleep 20
+          xcrun simctl io "$UDID" screenshot startup.png
+          # A short demo recording, best effort: recordVideo only finalizes on SIGINT.
+          ( xcrun simctl io "$UDID" recordVideo --codec=h264 demo.mov & echo $! > recorder.pid ) || true
+          sleep 8
+          if [ -f recorder.pid ]; then kill -INT "$(cat recorder.pid)" || true; sleep 2; fi
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "Runner"' --style compact > simulator.log || true
+          if grep -E 'Fatal error|SIGABRT|Unhandled Exception' simulator.log; then
+            echo "The simulator app reported a fatal error." >&2
+            exit 1
+          fi
+          xcrun simctl spawn "$UDID" launchctl list | grep -q dev.ytmrs.ytmMobile
+          xcrun simctl terminate "$UDID" dev.ytmrs.ytmMobile || true
+
+      - name: Compile unsigned device app
         working-directory: mobile/app
         run: flutter build ios --release --no-codesign --dart-define-from-file=spotify.json
 
@@ -111,7 +179,20 @@ jobs:
           shasum -a 256 -c SHA256SUMS-ios.txt
           cat SHA256SUMS-ios.txt
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload simulator evidence
+        if: ${{ always() && inputs.run_simulator_test }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonelix-ios-simulator
+          path: |
+            mobile/app/startup.png
+            mobile/app/simulator.log
+            mobile/app/demo.mov
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload iOS build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sonelix-ios
           path: |
@@ -121,14 +202,16 @@ jobs:
           retention-days: 14
 
   publish:
+    name: Publish signed IPA
     if: ${{ inputs.build_signed_ipa && inputs.upload_release }}
     needs: ios
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sonelix-ios
           path: artifacts
@@ -148,6 +231,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           if [ -z "$VERSION" ]; then
             echo "Missing version output from the build job." >&2
             exit 1
@@ -157,6 +241,7 @@ jobs:
 
           Assets: Sonelix-iOS.ipa and SHA256SUMS-ios.txt.
           Source: https://github.com/$REPO/commit/$SOURCE_SHA
+          License: GPL-3.0-only, source available at https://github.com/QubnexLab/sonelix
 
           Signed with Apple distribution credentials for App Store Connect. Upload to TestFlight is a separate, approved step. No unsigned IPA is published."
           if [ "$PRERELEASE" = "true" ]; then

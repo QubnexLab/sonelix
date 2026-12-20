@@ -1,11 +1,24 @@
 name: Tests
 
-# Runs the tests and clippy on every pull request and on main, on Windows and Linux.
-# (macOS runs the tests in the release job, before a release is published.)
-# Not for changes only to the README and its screenshots, which the code doesn't use.
-# Manual-only in the Sonelix fork: automatic triggers are disabled so
-# inherited upstream automation cannot spend runner minutes.
+# Runs the tests and clippy on every pull request that changes desktop code,
+# on Windows and Linux. (macOS runs the tests in the release job, before a
+# release is published.) The mobile client has its own workflow, mobile-ci.yml.
+# Changes only to Markdown, screenshots or the website do not start it.
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'locales/**'
+      - 'vendor/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'macos/**'
+      - 'linux/**'
+      - 'installer/**'
+      - '.github/workflows/tests.yml'
+      - '.github/scripts/**'
   workflow_dispatch:
 
 permissions:
@@ -21,8 +34,8 @@ jobs:
     name: Area label coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24'
           package-manager-cache: false
@@ -38,13 +51,14 @@ jobs:
         os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Install libraries
         if: runner.os == 'Linux'

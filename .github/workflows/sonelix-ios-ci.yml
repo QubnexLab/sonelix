@@ -94,6 +94,14 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub --reporter compact
 
+      - name: Inspect Rust XCFramework and Pods linker flags
+        if: ${{ inputs.run_simulator_test }}
+        working-directory: mobile/app/ios
+        run: |
+          find RustFFI/ytm_mobile_ffi.xcframework -maxdepth 4 -print
+          grep -R "ytm_mobile_ffi" "Pods/Target Support Files" | head -60 || true
+          grep -R "OTHER_LDFLAGS" "Pods/Target Support Files/Pods-Runner" | head -10 || true
+
       - name: Build simulator app
         if: ${{ inputs.run_simulator_test }}
         working-directory: mobile/app

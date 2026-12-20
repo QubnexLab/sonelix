@@ -39,6 +39,8 @@ jobs:
             os: ubuntu-22.04
           - name: macos-arm64
             os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -103,8 +105,8 @@ jobs:
           test -n "$VERSION"
           mkdir -p dist
           sh macos/bundle.sh "target/${{ inputs.profile }}/ytm-rs" "$VERSION" dist portable
-          ditto -c -k --keepParent dist/ytm-rs.app dist/Sonelix-Desktop-macos-arm64.zip
-          shasum -a 256 dist/Sonelix-Desktop-macos-arm64.zip > dist/SHA256SUMS-macos.txt
+          ditto -c -k --keepParent dist/ytm-rs.app "dist/Sonelix-Desktop-${{ matrix.name }}.zip"
+          shasum -a 256 "dist/Sonelix-Desktop-${{ matrix.name }}.zip" > dist/SHA256SUMS-macos.txt
           cat dist/SHA256SUMS-macos.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -23,8 +23,8 @@ The remaining limits still apply:
 | Actions cache | 10 GB per repository |
 | Workflow run | 35 days total |
 
-Artifacts therefore use short retention: Android build artifacts 7 days,
-debug and smoke evidence 7-14 days. Delete old artifacts with
+Artifacts therefore use short retention: Android build and desktop
+artifacts 7 days, debug and smoke evidence 7-14 days. Delete old artifacts with
 `gh api repos/QubnexLab/sonelix/actions/artifacts` if storage fills up.
 
 ## Runners

@@ -87,8 +87,11 @@ jobs:
           mkdir -p dist
           BIN="target/${{ inputs.profile }}/ytm-rs"
           test -x "$BIN"
+          # A debug Rust binary is over a gigabyte; strip it before storing.
+          strip "$BIN"
           cp "$BIN" dist/Sonelix-Desktop-linux-x64
           tar -C dist -czf dist/Sonelix-Desktop-linux-x64.tar.gz Sonelix-Desktop-linux-x64
+          rm dist/Sonelix-Desktop-linux-x64
           sha256sum dist/* > dist/SHA256SUMS-linux.txt
           cat dist/SHA256SUMS-linux.txt
 
@@ -109,4 +112,4 @@ jobs:
           name: sonelix-desktop-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7

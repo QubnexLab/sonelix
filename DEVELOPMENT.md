@@ -133,7 +133,8 @@ environment with `{env:NAME}` and never committed.
 
 Set `OPENROUTER_API_KEY`, or connect the account with `/connect`, then pick a
 model in `/models`. OpenRouter's free models carry rate limits and can change;
-check its model list rather than assuming a model is free.
+check its model list rather than assuming a model is free (as of 2026-12-20 it
+lists 18 free models, including `z-ai/glm-5.3:free` with a 1M context).
 
 ### Ollama (local)
 

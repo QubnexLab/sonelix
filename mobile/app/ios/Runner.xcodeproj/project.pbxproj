@@ -383,6 +383,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-force_load,$(SRCROOT)/RustFFI/$(PLATFORM_NAME)/libytm_mobile_ffi.a");
 				PRODUCT_BUNDLE_IDENTIFIER = dev.ytmrs.ytmMobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -564,6 +565,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-force_load,$(SRCROOT)/RustFFI/$(PLATFORM_NAME)/libytm_mobile_ffi.a");
 				PRODUCT_BUNDLE_IDENTIFIER = dev.ytmrs.ytmMobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -586,6 +588,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-force_load,$(SRCROOT)/RustFFI/$(PLATFORM_NAME)/libytm_mobile_ffi.a");
 				PRODUCT_BUNDLE_IDENTIFIER = dev.ytmrs.ytmMobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";

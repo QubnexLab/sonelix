@@ -94,13 +94,12 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub --reporter compact
 
-      - name: Inspect Rust static libraries and Flutter linker flags
+      - name: Inspect Rust static libraries and linker flags
         if: ${{ inputs.run_simulator_test }}
         working-directory: mobile/app/ios
         run: |
           find RustFFI -maxdepth 3 -type f -print
-          cat Flutter/Debug.xcconfig
-          grep -R "OTHER_LDFLAGS" "Pods/Target Support Files/Pods-Runner" | head -10 || true
+          grep -n "OTHER_LDFLAGS" Runner.xcodeproj/project.pbxproj || true
 
       - name: Build simulator app
         if: ${{ inputs.run_simulator_test }}

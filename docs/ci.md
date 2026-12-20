@@ -32,7 +32,7 @@ flutter analyze --no-pub   -> No issues found
 flutter test --no-pub      -> 223 tests passed
 ```
 
-The SBOM tool passes its six unit tests and generates 1046 components from the
+The SBOM tool passes its six unit tests and generates 1047 components from the
 committed lockfiles.
 
 ## Signing secrets

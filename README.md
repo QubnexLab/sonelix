@@ -4,19 +4,19 @@
   <p><strong>An independent YouTube Music client for Android.<br>Flutter UI, Rust engine, native playback.</strong></p>
 
   <p>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/v/release/QubnexLab/sonelix?include_prereleases&style=flat-square&color=A78BFA" alt="Latest release"></a>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/downloads/QubnexLab/sonelix/total?style=flat-square&color=FF5386" alt="Downloads"></a>
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/v/release/QubnexLab/sonelix-progress?include_prereleases&style=flat-square&color=A78BFA" alt="Latest release"></a>
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/downloads/QubnexLab/sonelix-progress/total?style=flat-square&color=FF5386" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+">
     <img src="https://img.shields.io/badge/Flutter%20%2B%20Rust-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter and Rust">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/QubnexLab/sonelix?style=flat-square&color=333" alt="License: GPL-3.0"></a>
   </p>
 
   <p>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;Â·&nbsp;
-    <a href="docs/install.md">Install</a> &nbsp;Â·&nbsp;
-    <a href="docs/features.md">Features</a> &nbsp;Â·&nbsp;
-    <a href="docs/updating.md">Updating</a> &nbsp;Â·&nbsp;
-    <a href="mobile/README.md">Build from source</a> &nbsp;Â·&nbsp;
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="docs/install.md">Install</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="docs/features.md">Features</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="docs/updating.md">Updating</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="mobile/README.md">Build from source</a> &nbsp;Ã‚Â·&nbsp;
     <a href="CLOUD_BUILD.md">Cloud builds</a>
   </p>
 </div>

@@ -23,6 +23,17 @@ done
 
 cd "$FFI_DIR"
 for target in "${TARGETS[@]}"; do
+  # rquickjs has no pregenerated bindings for iOS, so it builds them with
+  # bindgen. Point clang at the matching Xcode SDK and target triple, the same
+  # way build-android.ps1 points it at the NDK sysroot.
+  case "$target" in
+    aarch64-apple-ios)     sdk=iphoneos;       clang_target=arm64-apple-ios15.0 ;;
+    aarch64-apple-ios-sim) sdk=iphonesimulator; clang_target=arm64-apple-ios15.0-simulator ;;
+    *) echo "No SDK mapping for $target" >&2; exit 1 ;;
+  esac
+  SYSROOT=$(xcrun --sdk "$sdk" --show-sdk-path)
+  export BINDGEN_EXTRA_CLANG_ARGS="--target=$clang_target -isysroot $SYSROOT"
+  export IPHONEOS_DEPLOYMENT_TARGET=15.0
   echo "==> Building $target ($PROFILE)"
   if [[ "$PROFILE" == "release" ]]; then
     cargo build --locked --release --target "$target"

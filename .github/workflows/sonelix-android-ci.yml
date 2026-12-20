@@ -54,6 +54,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -353,12 +354,13 @@ jobs:
           PROGRESS_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
           TARGET_REPO: ${{ inputs.publish_to_progress && 'QubnexLab/sonelix-progress' || github.repository }}
           VERSION: ${{ needs.android.outputs.version }}
+          BUILD: ${{ needs.android.outputs.build }}
           PRERELEASE: ${{ inputs.prerelease }}
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ -z "$VERSION" ]; then
+          if [ -z "$VERSION" ] || [ -z "$BUILD" ]; then
             echo "Missing version output from the build job." >&2
             exit 1
           fi
@@ -370,7 +372,9 @@ jobs:
             echo "No token for $TARGET_REPO." >&2
             exit 1
           fi
-          TAG="v$VERSION"
+          # The build number is part of the tag, like the existing releases
+          # (v1.2.0+13): a rebuilt 1.3.2 must not overwrite 1.3.2+16's assets.
+          TAG="v$VERSION+$BUILD"
           NOTES="Sonelix $TAG
 
           Assets: Sonelix-Android-universal.apk (updater), ABI splits, Sonelix-Android.aab, sbom.cdx.json and SHA256SUMS.txt.

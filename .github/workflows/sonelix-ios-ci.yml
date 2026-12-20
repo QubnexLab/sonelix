@@ -44,6 +44,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -227,16 +228,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.ios.outputs.version }}
+          BUILD: ${{ needs.ios.outputs.build }}
           PRERELEASE: ${{ inputs.prerelease }}
           SOURCE_SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ -z "$VERSION" ]; then
+          if [ -z "$VERSION" ] || [ -z "$BUILD" ]; then
             echo "Missing version output from the build job." >&2
             exit 1
           fi
-          TAG="v$VERSION"
+          TAG="v$VERSION+$BUILD"
           NOTES="Sonelix $TAG
 
           Assets: Sonelix-iOS.ipa and SHA256SUMS-ios.txt.

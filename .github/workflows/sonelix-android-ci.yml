@@ -299,16 +299,20 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -euo pipefail
+            adb logcat -c || true
             adb install -r Sonelix-Android-debug-x86_64.apk
             adb shell pm list packages | grep -q dev.ytmrs.ytm_mobile.dev
             adb shell monkey -p dev.ytmrs.ytm_mobile.dev -c android.intent.category.LAUNCHER 1
-            sleep 25
+            sleep 30
             PID=$(adb shell pidof dev.ytmrs.ytm_mobile.dev | tr -d '\r' || true)
-            test -n "$PID"
+            adb exec-out screencap -p > startup.png || true
+            adb logcat -d > logcat.txt || true
+            if [ -z "$PID" ]; then
+              echo "::error::The app process is not running after launch."
+              grep -E "FATAL EXCEPTION|AndroidRuntime|UnsatisfiedLinkError|signal [0-9]+|backtrace" logcat.txt | tail -60 || true
+              exit 1
+            fi
             echo "App is running as PID $PID"
-            adb exec-out screencap -p > startup.png
-            adb logcat -d > logcat.txt
             if grep -q "FATAL EXCEPTION" logcat.txt; then
               grep -A20 "FATAL EXCEPTION" logcat.txt
               exit 1

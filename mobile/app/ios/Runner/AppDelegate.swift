@@ -51,8 +51,9 @@ final class OAuthLinkBridge {
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OAuthLinkBridge")
-    OAuthLinkBridge.shared.configure(messenger: registrar.messenger())
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OAuthLinkBridge") {
+      OAuthLinkBridge.shared.configure(messenger: registrar.messenger())
+    }
   }
 
   override func application(

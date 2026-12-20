@@ -586,7 +586,7 @@ fn lyrics_json(source: &str, synced: bool, lines: &[lyrics::Line], plain: Option
 /// YouTube Music's own plain lyrics for a song.
 pub async fn lyrics(video_id: String) -> Result<Option<String>> {
     let api = &core()?.api;
-    Ok(ytm::lyrics(api, &video_id).await?)
+    ytm::lyrics(api, &video_id).await
 }
 
 /// Synced lyrics from LRCLib (the public lyrics database), falling back to LRCLib's
@@ -645,6 +645,9 @@ pub async fn synced_lyrics(
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Names come back from LRCLib and are kept so the payload stays documented;
+// matching currently uses duration and the lyric fields only.
+#[allow(dead_code)]
 struct LrclibHit {
     #[serde(default)]
     track_name: String,
@@ -710,7 +713,7 @@ pub async fn set_subscribed(channel_id: String, on: bool) -> Result<()> {
 /// Create a playlist, optionally with one song in it; returns its id.
 pub async fn create_playlist(title: String, video_id: Option<String>) -> Result<String> {
     core()?.api.account().ok_or_else(|| anyhow!("sign in to create playlists"))?;
-    Ok(ytm::create_playlist(&core()?.api, &title, video_id.as_deref()).await?)
+    ytm::create_playlist(&core()?.api, &title, video_id.as_deref()).await
 }
 
 /// Add songs to a playlist. With `skip_duplicates`, songs it already has are left out;
@@ -718,7 +721,7 @@ pub async fn create_playlist(title: String, video_id: Option<String>) -> Result<
 pub async fn add_to_playlist(playlist_id: String, video_ids: Vec<String>, skip_duplicates: bool) -> Result<bool> {
     core()?.api.account().ok_or_else(|| anyhow!("sign in to edit playlists"))?;
     let duplicates = if skip_duplicates { ytm::Duplicates::Skip } else { ytm::Duplicates::Ask };
-    Ok(ytm::add_videos(&core()?.api, &playlist_id, &video_ids, duplicates).await?)
+    ytm::add_videos(&core()?.api, &playlist_id, &video_ids, duplicates).await
 }
 
 /// Delete one of the account's playlists.

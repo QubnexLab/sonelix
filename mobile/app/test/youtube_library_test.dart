@@ -204,6 +204,77 @@ void main() {
     expect(store.values[AuthKeys.googlePlaylistsJson], isNot(contains('learn')));
   });
 
+  test('track durations come from the videos.list classification, not playlistItems', () async {
+    // The real playlistItems API never returns contentDetails.duration, so the
+    // sync must source durations from the videos.list call it already makes for
+    // category classification. Edge cases (P0D, malformed, absent) yield null.
+    const durations = <String, String>{
+      'd1': 'PT1H2M3S',
+      'd2': 'PT3M24S',
+      'd3': 'PT45S',
+      'd4': 'P0D',
+      'd5': 'not-a-duration',
+    };
+    final auth = AuthService(
+      store: store,
+      googleSignInFactory: _SignIn.new,
+      httpClientFactory: () => MockClient((r) async {
+        final path = r.url.path;
+        if (path.endsWith('/channels')) {
+          return http.Response('{"items":[{"contentDetails":{}}]}', 200);
+        }
+        if (path.endsWith('/playlists')) {
+          return http.Response(
+            '{"items":[{"id":"pl","snippet":{"title":"Own"},"contentDetails":{"itemCount":6}}]}',
+            200,
+          );
+        }
+        if (path.endsWith('/videos')) {
+          final ids = (r.url.queryParameters['id'] ?? '').split(',');
+          return http.Response(
+            jsonEncode({
+              'items': [
+                for (final id in ids)
+                  {
+                    'id': id,
+                    'snippet': {'categoryId': '10'},
+                    if (durations.containsKey(id))
+                      'contentDetails': {'duration': durations[id]},
+                  },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'items': [
+              for (final id in ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'])
+                {
+                  'snippet': {
+                    'title': id,
+                    'resourceId': {'videoId': id},
+                  },
+                },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+    await auth.initialize();
+    await waitFor(() => !auth.syncingGoogle);
+    final byId = {
+      for (final item in auth.youtubeItemsFor('pl')) item.videoId: item,
+    };
+    expect(byId['d1']!.duration, const Duration(hours: 1, minutes: 2, seconds: 3));
+    expect(byId['d2']!.duration, const Duration(minutes: 3, seconds: 24));
+    expect(byId['d3']!.duration, const Duration(seconds: 45));
+    expect(byId['d4']!.duration, isNull);
+    expect(byId['d5']!.duration, isNull);
+    expect(byId['d6']!.duration, isNull);
+  });
+
   test('playlist 26 has individual tracks too', () async {
     final auth = service(
       (r) async => http.Response(
@@ -238,13 +309,33 @@ void main() {
     (tester) async {
       final played = <String>[];
       final playedAll = <List<YouTubePlaylistItem>>[];
-      final auth = service(
-        (r) async => http.Response(
-          r.url.path.endsWith('/playlists')
-              ? '{"items":[{"id":"pl","snippet":{"title":"My channel"},"contentDetails":{"itemCount":1}}]}'
-              : '{"items":[{"snippet":{"title":"First track","resourceId":{"videoId":"v"},"videoOwnerChannelTitle":"Artist","thumbnails":{"medium":{"url":"https://img.test/a.jpg"}}},"contentDetails":{"duration":"PT3M24S"}}]}',
-          200,
-        ),
+      // Duration is sourced from the videos.list classification call, not from
+      // playlistItems (which has no duration field), so the mock supplies it there.
+      final auth = AuthService(
+        store: store,
+        googleSignInFactory: _SignIn.new,
+        httpClientFactory: () => MockClient((r) async {
+          final path = r.url.path;
+          if (path.endsWith('/channels')) {
+            return http.Response('{"items":[{"contentDetails":{}}]}', 200);
+          }
+          if (path.endsWith('/playlists')) {
+            return http.Response(
+              '{"items":[{"id":"pl","snippet":{"title":"My channel"},"contentDetails":{"itemCount":1}}]}',
+              200,
+            );
+          }
+          if (path.endsWith('/videos')) {
+            return http.Response(
+              '{"items":[{"id":"v","snippet":{"categoryId":"10"},"contentDetails":{"duration":"PT3M24S"}}]}',
+              200,
+            );
+          }
+          return http.Response(
+            '{"items":[{"snippet":{"title":"First track","resourceId":{"videoId":"v"},"videoOwnerChannelTitle":"Artist","thumbnails":{"medium":{"url":"https://img.test/a.jpg"}}}}]}',
+            200,
+          );
+        }),
       );
       await tester.pumpWidget(
         MaterialApp(

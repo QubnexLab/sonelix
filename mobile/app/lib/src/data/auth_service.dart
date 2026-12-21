@@ -469,9 +469,22 @@ class YouTubePlaylistItem {
   final String? thumbnailUrl;
   final int position;
 
-  /// Length reported by `playlistItems.contentDetails.duration`. Null for
-  /// live, unavailable or malformed values.
+  /// Track length. The `playlistItems` resource does not expose duration, so
+  /// this is sourced from the `videos.list` classification call
+  /// (`contentDetails.duration`) and attached after sync. Null for live,
+  /// unavailable or malformed values.
   final Duration? duration;
+
+  /// Returns a copy with [value] applied as the duration.
+  YouTubePlaylistItem withDuration(Duration value) => YouTubePlaylistItem(
+    videoId: videoId,
+    title: title,
+    playlistId: playlistId,
+    channelTitle: channelTitle,
+    thumbnailUrl: thumbnailUrl,
+    position: position,
+    duration: value,
+  );
 }
 
 class YouTubeSyncSummary {
@@ -662,9 +675,8 @@ List<YouTubePlaylistItem> parseYouTubePlaylistItemsPage(
             (snippet['channelTitle'] as String?),
         thumbnailUrl: _youtubeThumbnail(snippet),
         position: position,
-        duration: _parseYouTubeDuration(
-          contentDetails is Map ? contentDetails['duration'] : null,
-        ),
+        // playlistItems never returns duration; the sync attaches it from the
+        // videos.list classification call (see _classifyVideos).
       ),
     );
   }
@@ -1603,13 +1615,16 @@ class AuthService extends ChangeNotifier {
 
       // YouTube mixes courses and music in the same channel. Classify each
       // distinct ID once, using only the Music category (10), not title text.
-      final music = await _musicCategoryIds(ids, generation);
+      // The same call sources each music track's duration.
+      final classified = await _classifyVideos(ids, generation);
+      final music = classified.music;
 
       final playlists = <YouTubePlaylist>[];
       final itemsByPlaylist = <String, List<YouTubePlaylistItem>>{};
       for (final playlist in source) {
-        final tracks = List<YouTubePlaylistItem>.unmodifiable(
+        final tracks = _withDurations(
           pending[playlist.id]!.where((item) => music.contains(item.videoId)),
+          classified.durations,
         );
         if (tracks.isEmpty) continue;
         playlists.add(YouTubePlaylist(
@@ -1668,14 +1683,15 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Returns the subset of [videoIds] that YouTube classifies as Music
-  /// (category 10). Batches of 50 IDs per request keep quota use predictable.
-  Future<Set<String>> _musicCategoryIds(
-    Iterable<String> videoIds,
-    int generation,
-  ) async {
+  /// Classifies [videoIds] with one `videos.list` call per 50-ID batch,
+  /// returning the subset YouTube marks as Music (category 10) plus each
+  /// music track's duration. `playlistItems` does not expose duration, so this
+  /// is the only official place to source it. Batches keep quota predictable.
+  Future<({Set<String> music, Map<String, Duration> durations})>
+  _classifyVideos(Iterable<String> videoIds, int generation) async {
     final unique = videoIds.toSet().toList();
     final music = <String>{};
+    final durations = <String, Duration>{};
     for (var i = 0; i < unique.length; i += 50) {
       if (generation != _googleGeneration) {
         throw const AuthCancelledException();
@@ -1689,8 +1705,8 @@ class AuthService extends ChangeNotifier {
           'www.googleapis.com',
           '/youtube/v3/videos',
           <String, String>{
-            'part': 'snippet',
-            'fields': 'items(id,snippet(categoryId))',
+            'part': 'snippet,contentDetails',
+            'fields': 'items(id,snippet(categoryId),contentDetails(duration))',
             'id': batch.join(','),
           },
         ),
@@ -1706,13 +1722,30 @@ class AuthService extends ChangeNotifier {
         if (row is! Map) continue;
         final snippet = row['snippet'];
         final id = row['id'];
-        if (id is String && snippet is Map && snippet['categoryId'] == '10') {
+        if (id is! String) continue;
+        if (snippet is Map && snippet['categoryId'] == '10') {
           music.add(id);
+          final contentDetails = row['contentDetails'];
+          final duration = _parseYouTubeDuration(
+            contentDetails is Map ? contentDetails['duration'] : null,
+          );
+          if (duration != null) durations[id] = duration;
         }
       }
     }
-    return music;
+    return (music: music, durations: durations);
   }
+
+  /// Copies [items], attaching the duration from [durations] when present.
+  static List<YouTubePlaylistItem> _withDurations(
+    Iterable<YouTubePlaylistItem> items,
+    Map<String, Duration> durations,
+  ) => List<YouTubePlaylistItem>.unmodifiable(
+    items.map((item) {
+      final duration = durations[item.videoId];
+      return duration == null ? item : item.withDuration(duration);
+    }),
+  );
 
   /// Appends the user's liked music as a synthetic playlist.
   ///
@@ -1757,9 +1790,9 @@ class AuthService extends ChangeNotifier {
       return;
     }
     if (generation != _googleGeneration) return;
-    final Set<String> music;
+    final ({Set<String> music, Map<String, Duration> durations}) classified;
     try {
-      music = await _musicCategoryIds(
+      classified = await _classifyVideos(
         liked.map((item) => item.videoId),
         generation,
       );
@@ -1767,8 +1800,9 @@ class AuthService extends ChangeNotifier {
       return;
     }
     if (generation != _googleGeneration) return;
-    final tracks = List<YouTubePlaylistItem>.unmodifiable(
-      liked.where((item) => music.contains(item.videoId)),
+    final tracks = _withDurations(
+      liked.where((item) => classified.music.contains(item.videoId)),
+      classified.durations,
     );
     if (tracks.isEmpty) return;
     playlists.add(

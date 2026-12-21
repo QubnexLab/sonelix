@@ -368,32 +368,31 @@ void main() {
       expect(items.single.thumbnailUrl, 'https://img.test/v1.jpg');
     });
 
-    test('parseYouTubePlaylistItemsPage reads ISO-8601 durations', () {
-      YouTubePlaylistItem item(String id, String? duration) =>
-          parseYouTubePlaylistItemsPage(<String, dynamic>{
-            'items': <dynamic>[
-              <String, dynamic>{
-                'snippet': <String, dynamic>{
-                  'title': id,
-                  'resourceId': <String, dynamic>{'videoId': id},
-                },
-                if (duration != null)
-                  'contentDetails': <String, dynamic>{'duration': duration},
-              },
-            ],
-          }).single;
-      expect(
-        item('a', 'PT1H2M3S').duration,
-        const Duration(hours: 1, minutes: 2, seconds: 3),
-      );
-      expect(
-        item('b', 'PT3M24S').duration,
+    test('playlistItems items carry no duration; withDuration attaches it', () {
+      // The playlistItems resource has no duration field, so parsing yields
+      // null; the sync sources duration from videos.list and attaches it via
+      // withDuration (end-to-end coverage lives in youtube_library_test.dart).
+      final parsed = parseYouTubePlaylistItemsPage(<String, dynamic>{
+        'items': <dynamic>[
+          <String, dynamic>{
+            'snippet': <String, dynamic>{
+              'title': 'Track',
+              'playlistId': 'ytpl-1',
+              'resourceId': <String, dynamic>{'videoId': 'vid-1'},
+              'videoOwnerChannelTitle': 'Artist A',
+            },
+          },
+        ],
+      }).single;
+      expect(parsed.duration, isNull);
+      final timed = parsed.withDuration(
         const Duration(minutes: 3, seconds: 24),
       );
-      expect(item('c', 'PT45S').duration, const Duration(seconds: 45));
-      expect(item('d', 'P0D').duration, isNull);
-      expect(item('e', 'not-a-duration').duration, isNull);
-      expect(item('f', null).duration, isNull);
+      expect(timed.duration, const Duration(minutes: 3, seconds: 24));
+      expect(timed.videoId, 'vid-1');
+      expect(timed.title, 'Track');
+      expect(timed.playlistId, 'ytpl-1');
+      expect(timed.channelTitle, 'Artist A');
     });
 
     test('parseJwtExpiry reads the exp claim and rejects malformed tokens', () {

@@ -1,0 +1,173 @@
+name: Desktop CI (manual)
+
+# Manual cross-platform desktop build. The Sonelix product is the mobile app,
+# but the Rust engine it shares is also the ytm-rs desktop app, so this workflow
+# proves the desktop targets still compile on every supported OS and packages
+# the binaries for inspection.
+#
+# Debug is the default because it is several times faster than the release
+# profile (fat LTO); choose release when the artifact itself is needed.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Build profile
+        type: choice
+        options: [debug, release]
+        default: debug
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+          - name: linux-x64
+            os: ubuntu-22.04
+          - name: macos-arm64
+            os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev xvfb libxkbcommon-x11-0
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.profile }}" = "release" ]; then
+            cargo build --locked --release
+          else
+            cargo build --locked
+          fi
+
+      - name: Package Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $profile = '${{ inputs.profile }}'
+          $exe = "target/$profile/ytm-rs.exe"
+          if (!(Test-Path $exe)) { throw "Missing $exe" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $exe "dist/Sonelix-Desktop-windows-x64.exe"
+          Compress-Archive -Path "dist/Sonelix-Desktop-windows-x64.exe" -DestinationPath "dist/Sonelix-Desktop-windows-x64.zip" -Force
+          Get-FileHash dist/* | Format-Table -AutoSize
+
+      - name: Package Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          BIN="target/${{ inputs.profile }}/ytm-rs"
+          test -x "$BIN"
+          # A debug Rust binary is over a gigabyte; strip it before storing.
+          strip "$BIN"
+          cp "$BIN" dist/Sonelix-Desktop-linux-x64
+          tar -C dist -czf dist/Sonelix-Desktop-linux-x64.tar.gz Sonelix-Desktop-linux-x64
+          rm dist/Sonelix-Desktop-linux-x64
+          sha256sum dist/* > dist/SHA256SUMS-linux.txt
+          cat dist/SHA256SUMS-linux.txt
+
+      - name: Package macOS application bundle
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test -n "$VERSION"
+          mkdir -p dist
+          sh macos/bundle.sh "target/${{ inputs.profile }}/ytm-rs" "$VERSION" dist portable
+          ditto -c -k --keepParent dist/ytm-rs.app "dist/Sonelix-Desktop-${{ matrix.name }}.zip"
+          shasum -a 256 "dist/Sonelix-Desktop-${{ matrix.name }}.zip" > dist/SHA256SUMS-macos.txt
+          cat dist/SHA256SUMS-macos.txt
+
+      - name: Runtime smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = "target/${{ inputs.profile }}/ytm-rs.exe"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $p = Start-Process -FilePath $exe -PassThru `
+            -RedirectStandardOutput dist/startup.out -RedirectStandardError dist/startup.err
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) {
+            $log = (Get-Content dist/startup.out, dist/startup.err -Raw -ErrorAction SilentlyContinue) -join "`n"
+            if ($log -match 'egui_glow requires opengl 2\.0\+') {
+              # The hosted Windows image has neither OpenGL 2.0 nor a Vulkan
+              # driver, so a window cannot be created here. Any other exit is a
+              # real failure.
+              Write-Warning "No OpenGL 2.0 on this runner; window creation cannot be checked."
+              exit 0
+            }
+            Write-Output $log
+            throw "The app exited during startup with code $($p.ExitCode)"
+          }
+          Stop-Process -Id $p.Id -Force
+          "App stayed alive for 20 s (pid $($p.Id))."
+
+      - name: Runtime smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set +e
+          xvfb-run -a timeout 20 "target/${{ inputs.profile }}/ytm-rs" > dist/startup.log 2>&1
+          code=$?
+          set -e
+          # 124 is timeout doing its job: the process was alive when it fired.
+          if [ "$code" -ne 124 ]; then
+            echo "The app exited during startup with code $code" >&2
+            cat dist/startup.log
+            exit 1
+          fi
+          echo "App stayed alive for 20 s."
+
+      - name: Runtime smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          "target/${{ inputs.profile }}/ytm-rs" > dist/startup.log 2>&1 &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then
+            cat dist/startup.log
+            wait "$pid" || true
+            echo "The app exited during startup." >&2
+            exit 1
+          fi
+          kill "$pid" || true
+          wait "$pid" || true
+          echo "App stayed alive for 20 s (pid $pid)."
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonelix-desktop-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7

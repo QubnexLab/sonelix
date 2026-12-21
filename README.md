@@ -1,22 +1,23 @@
-﻿<div align="center">
+<div align="center">
   <img src="docs/assets/logo.svg" alt="Sonelix logo" width="112">
   <h1>Sonelix</h1>
   <p><strong>An independent YouTube Music client for Android.<br>Flutter UI, Rust engine, native playback.</strong></p>
 
   <p>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/v/release/QubnexLab/sonelix?include_prereleases&style=flat-square&color=A78BFA" alt="Latest release"></a>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/downloads/QubnexLab/sonelix/total?style=flat-square&color=FF5386" alt="Downloads"></a>
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/v/release/QubnexLab/sonelix-progress?include_prereleases&style=flat-square&color=A78BFA" alt="Latest release"></a>
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases"><img src="https://img.shields.io/github/downloads/QubnexLab/sonelix-progress/total?style=flat-square&color=FF5386" alt="Downloads"></a>
     <img src="https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+">
     <img src="https://img.shields.io/badge/Flutter%20%2B%20Rust-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter and Rust">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/QubnexLab/sonelix?style=flat-square&color=333" alt="License: GPL-3.0"></a>
   </p>
 
   <p>
-    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;Â·&nbsp;
-    <a href="docs/install.md">Install</a> &nbsp;Â·&nbsp;
-    <a href="docs/features.md">Features</a> &nbsp;Â·&nbsp;
-    <a href="docs/updating.md">Updating</a> &nbsp;Â·&nbsp;
-    <a href="mobile/README.md">Build from source</a>
+    <a href="https://github.com/QubnexLab/sonelix-progress/releases">Download</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="docs/install.md">Install</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="docs/features.md">Features</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="docs/updating.md">Updating</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="mobile/README.md">Build from source</a> &nbsp;Ã‚Â·&nbsp;
+    <a href="CLOUD_BUILD.md">Cloud builds</a>
   </p>
 </div>
 
@@ -86,10 +87,10 @@ See [docs/install.md](docs/install.md) for step-by-step instructions, checksum c
 
 | | |
 | --- | --- |
-| **Android** | Sonelix 1.2.0 is published as a pre-release on GitHub Packages. Build `1.2.0+13` with 13 theme palettes, 5 Now Playing layouts, and all redesigned screens. Signing certificate SHA-256: `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`. |
+| **Android** | The newest published Android build is a pre-release in [QubnexLab/sonelix-progress](https://github.com/QubnexLab/sonelix-progress/releases). Build `1.2.0+13` with 13 theme palettes, 5 Now Playing layouts, and all redesigned screens. Signing certificate SHA-256: `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`. |
 | **iOS** | The Flutter project, Rust FFI build and a manual macOS CI workflow are in the repository. No signed IPA or TestFlight build is distributed yet. iOS compilation requires macOS runner with Apple signing credentials. |
 | **Accounts** | Guest only. Google sign-in, account playlists, uploads and personalized recommendations are not part of this release. |
-| **Quality gates** | `flutter analyze --no-pub`: 0 issues. `flutter test --no-pub --concurrency=1 --exclude-tags golden`: 169/169 passed. Golden tests (9) pass individually. See [docs/ci.md](docs/ci.md). |
+| **Quality gates** | On Flutter 3.50.2: `flutter analyze --no-pub`: 0 issues. `flutter test --no-pub`: 223/223 passed. Pull requests run these plus Rust tests and clippy in the cloud. See [docs/ci.md](docs/ci.md) and [CLOUD_BUILD.md](CLOUD_BUILD.md). |
 
 ### Not in this release
 
@@ -117,7 +118,7 @@ flutter pub get
 flutter build apk --release --target-platform android-arm64,android-x64
 ```
 
-A signed release additionally needs `mobile/app/android/key.properties` pointing at a keystore outside the repository. Without it, release builds fall back to the debug key and must not be published. Full instructions, iOS notes and the release script are in [mobile/README.md](mobile/README.md).
+A signed release additionally needs `mobile/app/android/key.properties` pointing at a keystore outside the repository. Without it, release builds fall back to the debug key and must not be published. Full instructions, iOS notes and the release script are in [mobile/README.md](mobile/README.md); cloud builds are described in [CLOUD_BUILD.md](CLOUD_BUILD.md) and releases in [RELEASE.md](RELEASE.md).
 
 ## Contributing
 

@@ -262,7 +262,7 @@ fn arg_vec_str(params: &Value, key: &str) -> Result<Vec<String>> {
 /// `request` must be a valid NUL-terminated UTF-8 string (or null) and must not be
 /// used after this call returns.
 #[unsafe(no_mangle)]
-pub extern "C" fn ytm_invoke(request: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ytm_invoke(request: *const c_char) -> *mut c_char {
     let request = if request.is_null() {
         None
     } else {
@@ -284,7 +284,7 @@ pub extern "C" fn ytm_invoke(request: *const c_char) -> *mut c_char {
 /// `text` must be a pointer returned by [`ytm_invoke`] that has not been freed yet, or
 /// null.
 #[unsafe(no_mangle)]
-pub extern "C" fn ytm_free_string(text: *mut c_char) {
+pub unsafe extern "C" fn ytm_free_string(text: *mut c_char) {
     if !text.is_null() {
         // SAFETY: the caller passes back a pointer created by CString::into_raw.
         unsafe { drop(CString::from_raw(text)) };

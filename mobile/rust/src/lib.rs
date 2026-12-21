@@ -25,9 +25,12 @@ pub mod locale;
 pub mod model;
 
 pub mod backend;
+// Shared with the desktop crate; the mobile API does not call them yet.
+#[allow(dead_code)]
 mod deeplink;
 
 #[path = "../../../src/link.rs"]
+#[allow(dead_code)]
 mod link;
 
 pub mod proxy;

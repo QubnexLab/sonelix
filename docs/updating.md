@@ -11,7 +11,7 @@ Sonelix updates from public GitHub Releases. There is no private repository, no 
 
 Switch channels in **Settings â†’ Updates**. Changing the channel clears the current result and the next check uses the new channel.
 
-The updater lists releases for `QubnexLab/sonelix`, ignores drafts, and chooses the newest release for the channel that ships both an installable APK and `SHA256SUMS.txt`. A release that cannot be verified is skipped rather than offered.
+The updater lists releases for `QubnexLab/sonelix-progress`, ignores drafts, and chooses the newest release for the channel that ships both an installable APK and `SHA256SUMS.txt`. A release that cannot be verified is skipped rather than offered.
 
 ## Automatic and manual checks
 

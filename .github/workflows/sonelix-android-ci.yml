@@ -1,53 +1,96 @@
 name: Android CI (manual)
 
-# Manual-only. Nothing runs on push or pull request, so no runner minutes are
-# consumed by a fork or a clone. Maintainers dispatch this workflow by hand.
+# Manual Android build and verification. Nothing runs on push or pull request:
+# the cheap checks live in mobile-ci.yml and this workflow compiles the full
+# APK/AAB set. Maintainers dispatch it from the Actions tab.
+#
+# Default (verification) run: debug x86_64 APK for the emulator plus the
+# universal, per-ABI and bundle release builds, all debug-signed because no
+# signing key is configured. Those artifacts are for testing only.
+#
+# With build_release: the same set is signed with the Sonelix keystore and the
+# certificate is checked against mobile/app/android/expected-signer.sha256
+# before anything can be published.
 on:
   workflow_dispatch:
     inputs:
       build_release:
-        description: Build a signed release APK (requires Android signing secrets)
+        description: Build signed release artifacts (requires Android signing secrets)
         type: boolean
         default: false
       upload_release:
-        description: Publish the signed APK to this repository's GitHub Releases (requires build_release)
+        description: Publish the signed artifacts to this repository's GitHub Releases
+        type: boolean
+        default: false
+      publish_to_progress:
+        description: Publish to QubnexLab/sonelix-progress, where the in-app updater reads releases (requires PROGRESS_REPO_TOKEN)
         type: boolean
         default: false
       prerelease:
         description: Mark the published release as a pre-release
         type: boolean
         default: true
+      smoke_test:
+        description: Boot an Android emulator and check that the app starts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  # A release run is never cancelled by a newer one; verification runs are.
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  CARGO_TERM_COLOR: always
+
 jobs:
   android:
+    name: Build and verify
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+          cache: gradle
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: aarch64-linux-android,x86_64-linux-android
 
-      - uses: nttld/setup-ndk@v1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: mobile/ffi
+
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
         with:
           ndk-version: r29
           add-to-path: true
+
+      - name: Install cargo-ndk
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
 
       - name: Read and validate version
         id: version
@@ -62,10 +105,9 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
 
-      - name: Rust FFI (ARM64 + x86_64)
+      - name: Rust FFI (arm64-v8a + x86_64)
         working-directory: mobile/ffi
         run: |
-          cargo install cargo-ndk --locked
           cargo ndk -t arm64-v8a -t x86_64 \
             -o ../app/android/app/src/main/jniLibs \
             build --release --locked
@@ -80,16 +122,7 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub --reporter compact
 
-      - name: Build verification APK (debug-signed, never published)
-        if: ${{ !inputs.build_release }}
-        working-directory: mobile/app
-        run: |
-          flutter build apk --release --dart-define-from-file=spotify.json \
-            --target-platform android-arm64,android-x64 \
-            --split-debug-info=build/symbols
-          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Build signed release APK
+      - name: Configure release signing
         if: ${{ inputs.build_release }}
         working-directory: mobile/app
         env:
@@ -98,82 +131,223 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEY_ALIAS" ] || \
+             [ -z "$ANDROID_KEY_PASSWORD" ] || [ -z "$ANDROID_STORE_PASSWORD" ]; then
             echo "Missing Android signing secrets." >&2
             exit 1
           fi
           mkdir -p android/keystore
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
-          cat > android/key.properties <<EOF
-          storePassword=$ANDROID_STORE_PASSWORD
-          keyPassword=$ANDROID_KEY_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          storeFile=keystore/release.jks
-          EOF
-          flutter build apk --release --dart-define-from-file=spotify.json \
-            --target-platform android-arm64,android-x64 \
-            --split-debug-info=build/symbols
-          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
+          {
+            echo "storePassword=$ANDROID_STORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=keystore/release.jks"
+          } > android/key.properties
 
-      # A debug-signed APK must never be treated as an official update. Signed
-      # builds must also carry the same certificate as the installed Sonelix app.
-      - name: Verify release signer matches installed identity
-        if: ${{ inputs.build_release }}
+      - name: Build debug APK (x86_64 emulator)
+        if: ${{ inputs.smoke_test }}
         working-directory: mobile/app
         run: |
+          flutter build apk --debug --dart-define-from-file=spotify.json \
+            --target-platform android-x64
+          mkdir -p ../../dist-debug
+          cp build/app/outputs/flutter-apk/app-debug.apk \
+            ../../dist-debug/Sonelix-Android-debug-x86_64.apk
+
+      - name: Build release APKs and bundle
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
+          FLAGS=(--release --dart-define-from-file=spotify.json --split-debug-info=build/symbols)
+          flutter build apk "${FLAGS[@]}" --target-platform android-arm64,android-x64
+          flutter build apk "${FLAGS[@]}" --split-per-abi --target-platform android-arm64,android-x64
+          flutter build appbundle "${FLAGS[@]}" --target-platform android-arm64,android-x64
+
+      - name: Check native ABI inventories
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
+          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-release.apk
+          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          python ../tool/check_release_abis.py build/app/outputs/flutter-apk/app-x86_64-release.apk
+          python ../tool/check_release_abis.py build/app/outputs/bundle/release/app-release.aab
+
+      - name: Validate package identity and manifest
+        working-directory: mobile/app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT=$(find "$SDK/build-tools" -name aapt2 | sort -V | tail -1)
+          test -n "$AAPT"
+          EXPECTED="package: name='dev.ytmrs.ytm_mobile' versionCode='$BUILD' versionName='$VERSION'"
+          for apk in build/app/outputs/flutter-apk/app-release.apk \
+                     build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+                     build/app/outputs/flutter-apk/app-x86_64-release.apk; do
+            BADGING=$("$AAPT" dump badging "$apk")
+            echo "$BADGING" | head -1
+            echo "$BADGING" | head -1 | grep -Fq "$EXPECTED"
+            echo "$BADGING" | grep -q "uses-permission: name='android.permission.INTERNET'"
+            echo "$BADGING" | grep -q "uses-permission: name='android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'"
+            TREE=$("$AAPT" dump xmltree --file AndroidManifest.xml "$apk")
+            echo "$TREE" | grep -q 'usesCleartextTraffic.*false'
+          done
+          # The AAB's manifest is binary protobuf, so aapt2 cannot badge it;
+          # Gradle wrote it from the same versioned config, and its native
+          # libraries are checked above. Assert the bundle structure instead.
+          unzip -l build/app/outputs/bundle/release/app-release.aab | grep -q 'base/manifest/AndroidManifest.xml'
+          unzip -l build/app/outputs/bundle/release/app-release.aab | grep -q 'BundleConfig.pb'
+
+      - name: Verify signatures
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort -V | tail -1)
-          APK=build/app/outputs/flutter-apk/app-release.apk
-          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')
+          test -n "$APKSIGNER"
           EXPECTED=$(tr -d '[:space:]' < android/expected-signer.sha256 | tr 'A-F' 'a-f')
-          echo "APK signer SHA-256: $ACTUAL"
           test -n "$EXPECTED"
-          test "$ACTUAL" = "$EXPECTED"
+          for apk in build/app/outputs/flutter-apk/app-release.apk \
+                     build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+                     build/app/outputs/flutter-apk/app-x86_64-release.apk; do
+            "$APKSIGNER" verify "$apk"
+            ACTUAL=$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')
+            echo "$apk signer: $ACTUAL"
+            if [ "${{ inputs.build_release }}" = "true" ]; then
+              test "$ACTUAL" = "$EXPECTED"
+            fi
+          done
 
-      - name: Checksum (signed release only)
-        if: ${{ inputs.build_release }}
-        working-directory: mobile/app
+      - name: Collect artifacts, SBOM and checksums
         run: |
-          cd build/app/outputs/flutter-apk
-          cp app-release.apk Sonelix-Android-universal.apk
-          sha256sum Sonelix-Android-universal.apk > SHA256SUMS.txt
+          set -euo pipefail
+          mkdir -p dist
+          APK=mobile/app/build/app/outputs/flutter-apk
+          cp "$APK/app-release.apk" dist/Sonelix-Android-universal.apk
+          cp "$APK/app-arm64-v8a-release.apk" dist/Sonelix-Android-arm64-v8a.apk
+          cp "$APK/app-x86_64-release.apk" dist/Sonelix-Android-x86_64.apk
+          cp mobile/app/build/app/outputs/bundle/release/app-release.aab dist/Sonelix-Android.aab
+          python mobile/tool/generate_sbom.py \
+            --cargo-lock Cargo.lock \
+            --cargo-lock mobile/rust/Cargo.lock \
+            --cargo-lock mobile/ffi/Cargo.lock \
+            --pubspec-lock mobile/app/pubspec.lock \
+            --app-pubspec mobile/app/pubspec.yaml \
+            --output dist/sbom.cdx.json
+          cd dist
+          # The updater reads one "hash  filename" line per asset, so keep LF
+          # endings and no BOM, and always include the universal APK.
+          sha256sum Sonelix-Android-universal.apk Sonelix-Android-arm64-v8a.apk \
+            Sonelix-Android-x86_64.apk Sonelix-Android.aab sbom.cdx.json > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Upload verification artifact (not a release)
+      - name: Upload verification artifacts
         if: ${{ !inputs.build_release }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sonelix-android-verification
-          path: mobile/app/build/app/outputs/flutter-apk/app-release.apk
+          path: dist/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
-      - name: Upload signed release artifact
+      - name: Upload signed release artifacts
         if: ${{ inputs.build_release }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sonelix-android-signed
-          path: |
-            mobile/app/build/app/outputs/flutter-apk/Sonelix-Android-universal.apk
-            mobile/app/build/app/outputs/flutter-apk/SHA256SUMS.txt
+          path: dist/*
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload debug APK for the smoke test
+        if: ${{ inputs.smoke_test }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonelix-android-debug
+          path: dist-debug/*
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    name: Emulator startup smoke test
+    if: ${{ inputs.smoke_test }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sonelix-android-debug
+
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot emulator, install and launch
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # The action runs each line in its own shell, so no variable or
+          # multi-line if block survives across lines: every line must stand
+          # alone and its exit status is the check.
+          script: |
+            adb logcat -c || true
+            adb install -r Sonelix-Android-debug-x86_64.apk
+            adb shell pm list packages | grep -q dev.ytmrs.ytm_mobile.dev
+            adb shell monkey -p dev.ytmrs.ytm_mobile.dev -c android.intent.category.LAUNCHER 1
+            sleep 30
+            adb exec-out screencap -p > startup.png || true
+            adb logcat -d > logcat.txt || true
+            adb shell dumpsys meminfo dev.ytmrs.ytm_mobile.dev > meminfo.txt || true
+            adb shell top -b -n 1 > top.txt || true
+            grep -E "\[startup\]" logcat.txt > startup-metrics.txt || true
+            adb shell pidof dev.ytmrs.ytm_mobile.dev | tr -d '\r' | grep -q .
+            grep -q "engine_init_total_ms" logcat.txt
+            echo "App process is alive and the engine initialized."
+            ! grep -q "FATAL EXCEPTION" logcat.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() }}
+        with:
+          name: sonelix-android-smoke
+          path: |
+            startup.png
+            logcat.txt
+            meminfo.txt
+            top.txt
+            startup-metrics.txt
+          if-no-files-found: warn
           retention-days: 14
 
   publish:
-    if: ${{ inputs.build_release && inputs.upload_release }}
+    name: Publish release
+    if: ${{ inputs.build_release && (inputs.upload_release || inputs.publish_to_progress) }}
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Add required reviewers to this environment in the repository settings to
+    # make publishing wait for an approval even after a manual dispatch.
+    environment: release
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sonelix-android-signed
           path: artifacts
 
-      - name: Verify checksum before publishing
+      - name: Verify checksums before publishing
         working-directory: artifacts
         run: |
           sha256sum -c SHA256SUMS.txt
@@ -182,35 +356,55 @@ jobs:
       - name: Publish GitHub Release
         working-directory: artifacts
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ inputs.publish_to_progress && secrets.PROGRESS_REPO_TOKEN || github.token }}
+          PROGRESS_TOKEN: ${{ secrets.PROGRESS_REPO_TOKEN }}
+          TARGET_REPO: ${{ inputs.publish_to_progress && 'QubnexLab/sonelix-progress' || github.repository }}
           VERSION: ${{ needs.android.outputs.version }}
+          BUILD: ${{ needs.android.outputs.build }}
           PRERELEASE: ${{ inputs.prerelease }}
           SOURCE_SHA: ${{ github.sha }}
-          REPO: ${{ github.repository }}
+          SOURCE_REPO: ${{ github.repository }}
         run: |
-          if [ -z "$VERSION" ]; then
+          set -euo pipefail
+          if [ -z "$VERSION" ] || [ -z "$BUILD" ]; then
             echo "Missing version output from the build job." >&2
             exit 1
           fi
-          TAG="v$VERSION"
+          if [ "${{ inputs.publish_to_progress }}" = "true" ] && [ -z "${PROGRESS_TOKEN:-}" ]; then
+            echo "PROGRESS_REPO_TOKEN is required to publish to sonelix-progress." >&2
+            exit 1
+          fi
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "No token for $TARGET_REPO." >&2
+            exit 1
+          fi
+          # The build number is part of the tag, like the existing releases
+          # (v1.2.0+13): a rebuilt 1.3.2 must not overwrite 1.3.2+16's assets.
+          TAG="v$VERSION+$BUILD"
           NOTES="Sonelix $TAG
 
-          Assets: Sonelix-Android-universal.apk and SHA256SUMS.txt.
+          Assets: Sonelix-Android-universal.apk (updater), ABI splits, Sonelix-Android.aab, sbom.cdx.json and SHA256SUMS.txt.
           Signer SHA-256: be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57
-          Source: https://github.com/$REPO/commit/$SOURCE_SHA
+          Source: https://github.com/$SOURCE_REPO/commit/$SOURCE_SHA
+          License: GPL-3.0-only, source available at https://github.com/QubnexLab/sonelix
 
-          Built by the manual Android CI workflow. Debug-signed verification artifacts are not published."
+          Built by the manual Android CI workflow. Debug-signed verification artifacts are never published."
           if [ "$PRERELEASE" = "true" ]; then
             NOTES="$NOTES
 
           This is a pre-release. It is not promoted to stable until an in-place update has been qualified on a physical Android device."
           fi
-          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" Sonelix-Android-universal.apk SHA256SUMS.txt -R "$REPO" --clobber
-            gh release edit "$TAG" -R "$REPO" --prerelease="$PRERELEASE"
+          if gh release view "$TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./* -R "$TARGET_REPO" --clobber
+            gh release edit "$TAG" -R "$TARGET_REPO" --prerelease="$PRERELEASE"
           else
-            gh release create "$TAG" -R "$REPO" --target "$SOURCE_SHA" \
-              --title "Sonelix $TAG" --notes "$NOTES" --draft --prerelease="$PRERELEASE"
-            gh release upload "$TAG" Sonelix-Android-universal.apk SHA256SUMS.txt -R "$REPO"
-            gh release edit "$TAG" -R "$REPO" --draft=false --prerelease="$PRERELEASE"
+            if [ "$TARGET_REPO" = "$SOURCE_REPO" ]; then
+              gh release create "$TAG" -R "$TARGET_REPO" --target "$SOURCE_SHA" \
+                --title "Sonelix $TAG" --notes "$NOTES" --draft --prerelease="$PRERELEASE"
+            else
+              gh release create "$TAG" -R "$TARGET_REPO" \
+                --title "Sonelix $TAG" --notes "$NOTES" --draft --prerelease="$PRERELEASE"
+            fi
+            gh release upload "$TAG" ./* -R "$TARGET_REPO"
+            gh release edit "$TAG" -R "$TARGET_REPO" --draft=false --prerelease="$PRERELEASE"
           fi

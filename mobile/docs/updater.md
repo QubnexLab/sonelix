@@ -38,7 +38,7 @@ The API request is `GET https://api.github.com/repos/QubnexLab/sonelix-progress/
 3. Compare the APK's SHA-256 with the manifest entry.
 4. Read the APK package ID and require `dev.ytmrs.ytm_mobile`.
 5. Require a version code at least as high as the release version's build number.
-6. Require signer SHA-256 `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`.
+6. Require signer SHA-256 `7b694db149a22f975985cd431995cb1776ada742c6d9441b50a495ba75656bb9` for builds published to `sonelix-progress` from version `1.3.2+16` onwards. For in-app updates from 1.2.0+13, Android requires the signing certificate to match the installed app (`be1a65b5...`); a different signing key requires uninstalling first (see Migration below).
 7. Move the verified file into the app cache and expose only that path through a scoped `FileProvider`.
 8. Hand the file to Android's standard installer.
 

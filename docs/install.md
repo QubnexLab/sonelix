@@ -47,10 +47,23 @@ The digest must match the first field in `SHA256SUMS.txt`. The in-app updater pe
 Official builds are signed with certificate SHA-256:
 
 ```
-be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57
+7b694db149a22f975985cd431995cb1776ada742c6d9441b50a495ba75656bb9
 ```
 
+(builds from version `1.3.2+16` onwards, published to `QubnexLab/sonelix-progress`)
+
 Android only applies an update in place when the certificate matches the installed app. This is what keeps history, favorites and settings during an update. A build signed with a different key cannot be installed over Sonelix; Android will report a signature mismatch, and uninstalling to bypass it erases app data.
+
+## Migrating from 1.2.0+13
+
+The installed app `1.2.0+13` uses a different signing certificate (`be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`). Android does not allow in-place updates from a different signing key — attempting to install the new APK over the old one will fail with a signature mismatch. To migrate:
+
+1. **Export your data** from the app: History → Options → Export backup (JSON). Save this file securely.
+2. **Uninstall** Sonelix 1.2.0+13. This will erase local history, favorites, playlists, settings and queue state.
+3. **Install** Sonelix `1.3.2+16` from the GitHub Releases page.
+4. **Restore your data**: History → Options → Restore backup, and paste the exported JSON file. Your history, favorites and playlists will be recovered.
+
+Alternatively, if you do not uninstall, the new APK cannot be installed over the existing app. You must uninstall first to install 1.3.2+16.
 
 Debug builds and CI verification artifacts are never published as releases. Debug builds use a different application ID (`dev.ytmrs.ytm_mobile.debug`) and can be installed next to a release build for testing.
 

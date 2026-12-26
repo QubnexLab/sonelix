@@ -79,7 +79,7 @@ Sonelix runs as a guest. It browses the public YouTube Music catalog without a G
 3. Open the APK and confirm the install. Android 7.0 (API 24) or newer is required; the APK includes `arm64-v8a` for devices and `x86_64` for emulators.
 4. Compare the file against `SHA256SUMS.txt` in the same release if you want to verify the download first.
 
-Android accepts an in-place update only when the new APK is signed by the same certificate as the installed app. Official Sonelix builds use certificate SHA-256 `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`. Installing a build signed by anyone else requires uninstalling first, which deletes app data.
+Android accepts an in-place update only when the new APK is signed by the same certificate as the installed app. Official Sonelix builds from version `1.3.2+16` use certificate SHA-256 `7b694db149a22f975985cd431995cb1776ada742c6d9441b50a495ba75656bb9`. Installing a build signed by anyone else requires uninstalling first, which deletes app data. Updates from 1.2.0+13 to 1.3.2+16 require uninstalling first because the signing certificates differ.
 
 See [docs/install.md](docs/install.md) for step-by-step instructions, checksum commands and troubleshooting.
 

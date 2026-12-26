@@ -28,7 +28,7 @@ Before Android's installer opens, Sonelix:
 3. Downloads `SHA256SUMS.txt` and matches the APK's SHA-256 digest.
 4. Checks the APK package ID is `dev.ytmrs.ytm_mobile`.
 5. Checks the APK version code is at least the version named by the release.
-6. Checks the signing certificate SHA-256 is `be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`.
+6. Checks the signing certificate SHA-256 is `7b694db149a22f975985cd431995cb1776ada742c6d9441b50a495ba75656bb9` for version `1.3.2+16` and later. For updates from 1.2.0+13, Android requires the signing certificate to match the installed app (`be1a65b5...`); a different key requires uninstalling first (see Migration from 1.2.0+13 below).
 7. Copies the verified APK to a cache path exposed through a scoped `FileProvider` and hands it to the standard installer.
 
 If any check fails, the file is deleted and the update is not installed. The installed app and its data are untouched.
@@ -54,7 +54,14 @@ The first public build, 1.1.7, is a pre-release because physical-device update q
 - an in-place update from the previous public build has been exercised on a physical Android device,
 - history, favorites and settings survive the update.
 
-## iOS
+## Migrating from 1.2.0+13
+
+The installed app `1.2.0+13` uses a different signing certificate (`be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`). Android does not allow in-place updates from a different signing key — the installer will reject the new APK with a signature mismatch. To migrate to `1.3.2+16`:
+
+1. **Export your data** from the app: History → Options → Export backup (JSON). Save this file securely.
+2. **Uninstall** Sonelix 1.2.0+13. This will erase local history, favorites, playlists, settings and queue state.
+3. **Install** Sonelix `1.3.2+16` from the GitHub Releases page.
+4. **Restore your data**: History → Options → Restore backup, and paste the exported JSON file. Your history, favorites and playlists will be recovered.
 
 iOS does not use the APK updater. Distribution, when available, goes through Apple's TestFlight or App Store update path. The repository contains the iOS project and a manual macOS workflow, but no signed IPA is published.
 

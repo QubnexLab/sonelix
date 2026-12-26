@@ -21,3 +21,10 @@ __pycache__/
 
 # Local planning notes, never part of the public tree
 /docs/superpowers/
+# Signing credentials and private configuration
+.env
+*.jks
+*.keystore
+*.p12
+/mobile/app/android/keystore/
+/mobile/app/android/key.properties

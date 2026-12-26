@@ -2,13 +2,20 @@ name: Mobile CI
 
 # Automatic validation for changes to the Flutter client or the Rust core and
 # FFI crates it loads. This is the cheap gate: it compiles and tests on hosted
-# Ubuntu runners but builds no APK, AAB or IPA. The build workflows stay manual.
+# Ubuntu runners but builds no APK, AAB or IPA. It runs on pull requests and on
+# main after merge; signed Android builds are triggered by Android CI.
 #
 # QubnexLab/sonelix is public, so standard GitHub-hosted runners do not consume
 # paid minutes. Runs are cancelled as soon as a newer commit arrives on the same
-# pull request.
+# ref.
 on:
   pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-ci.yml'
+  push:
+    branches:
+      - main
     paths:
       - 'mobile/**'
       - '.github/workflows/mobile-ci.yml'

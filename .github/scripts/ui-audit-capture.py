@@ -269,12 +269,14 @@ def bottom_nav(index: int, label: str, width: int, height: int) -> None:
 
 
 def open_settings(width: int, height: int) -> None:
+    # Library reliably exposes a Settings action; Explore does not.
+    bottom_nav(2, "Library", width, height)
+    time.sleep(0.8)
     if tap("Settings", by="desc", contains=True, timeout=6):
-        time.sleep(1.5)
+        time.sleep(1.8)
     else:
-        # Home header tune button is top-right on both phone layouts.
         tap_point(width - 70, 110)
-        time.sleep(1.5)
+        time.sleep(1.8)
     try:
         xml_text = dump_hierarchy()
     except RuntimeError as error:
@@ -338,10 +340,10 @@ def capture_playback_attempt(width: int, height: int) -> None:
 
     result_point = None
     xml_text = dump_hierarchy()
-    excluded = {"See all", "Settings", "Home", "Search", "Library", "Explore", "Tab"}
+    excluded = {"See all", "Settings", "Home", "Search", "Library", "Explore", "Tab", "Clear search", "Songs", "Videos", "Albums", "Artists", "Playlists"}
     for attrs, bounds in parse_nodes(xml_text):
         desc = attrs.get("content-desc", "").strip()
-        if not desc or attrs.get("clickable") != "true":
+        if not desc or attrs.get("clickable") != "true" or "\n" not in desc:
             continue
         if any(token in desc for token in excluded):
             continue
@@ -352,14 +354,30 @@ def capture_playback_attempt(width: int, height: int) -> None:
     if result_point is None:
         raise RuntimeError("no clickable search result found")
     tap_point(*result_point)
-    time.sleep(14)
+    time.sleep(22)
 
-    if not (tap("Pause", by="desc", contains=True, timeout=6) or
-            tap("Play", by="desc", contains=True, timeout=4)):
+    try:
+        post_xml = dump_hierarchy()
+        if "Playback failed" in post_xml or "Could not play" in post_xml:
+            capture("playback-error")
+            raise RuntimeError("playback reported an error after tapping a result")
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+
+    play_point = None
+    for label in ("Pause", "Play"):
+        try:
+            play_point = find_node(label, by="desc", contains=True)
+        except RuntimeError:
+            play_point = None
+        if play_point is not None:
+            break
+    if play_point is None:
         raise RuntimeError("mini player did not appear after tapping a result")
-    # The mini player body has no tooltip; tap its track-title area above the
-    # bottom navigation bar to open Now Playing.
-    tap_point(width // 3, height - 190)
+    # Tap the mini player body above its Play/Pause button to open Now Playing.
+    tap_point(width // 3, max(160, play_point[1] - 52))
     time.sleep(3)
     capture("now-playing")
 

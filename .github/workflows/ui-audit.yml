@@ -33,6 +33,12 @@ jobs:
           gh run download 52088568662 -R "$GITHUB_REPOSITORY" -n sonelix-android-debug -D debug
           find debug -maxdepth 2 -type f -printf '%p\n'
 
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
       - name: Capture emulator screenshots
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:

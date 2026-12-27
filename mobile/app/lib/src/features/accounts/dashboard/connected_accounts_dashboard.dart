@@ -235,6 +235,7 @@ class ConnectedAccountsDashboard extends StatelessWidget {
     String? successMessage,
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final accountActionFailed = tr(context, 'mobile-account-action-failed');
     try {
       await action();
       if (successMessage != null && messenger != null) {
@@ -250,10 +251,10 @@ class ConnectedAccountsDashboard extends StatelessWidget {
       if (messenger != null) {
         messenger.showSnackBar(SnackBar(content: Text(e.message)));
       }
-    } catch (e) {
+    } catch (_) {
       if (messenger != null) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Account action failed: $e')),
+          SnackBar(content: Text(accountActionFailed)),
         );
       }
     }

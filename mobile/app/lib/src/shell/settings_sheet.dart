@@ -149,7 +149,7 @@ void showSettingsSheet(BuildContext context) {
                   const Divider(),
                   ListTile(leading: const Icon(Icons.info_outline),
                     title: Text(tr(context, 'settings-about')),
-                    subtitle: const Text('Sonelix ? QubnexLab'),
+                    subtitle: Text(tr(context, 'mobile-about-byline')),
                     onTap: () => showAboutDialog(context: context, applicationName: 'Sonelix',
                       applicationLegalese: 'GPL-3.0-only',
                       children: [Text(tr(context, 'mobile-brand-credit')),

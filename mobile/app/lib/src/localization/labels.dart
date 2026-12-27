@@ -11,5 +11,7 @@ final supportedCatalogLocales = [
 
 String tr(BuildContext context, String id) {
   final tag = Localizations.localeOf(context).toLanguageTag();
-  return labels[tag]?[id] ?? labels['en-US']![id]!;
+  // A missing fallback id must never crash the app. Returning the id keeps
+  // the UI usable and makes the gap visible in development and tests.
+  return labels[tag]?[id] ?? labels['en-US']?[id] ?? id;
 }

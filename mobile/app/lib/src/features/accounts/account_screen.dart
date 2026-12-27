@@ -44,14 +44,13 @@ class _AccountScreenState extends State<AccountScreen> {
     } catch (e) {
       if (!mounted) return;
       messenger?.showSnackBar(
-        SnackBar(content: Text('Could not sign out: $e')),
+        SnackBar(content: Text(tr(context, 'mobile-sign-out-failed'))),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final theme = Theme.of(context);
     return AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[
@@ -67,8 +66,9 @@ class _AccountScreenState extends State<AccountScreen> {
             padding: const EdgeInsets.all(16),
             children: <Widget>[
               Text(
-                'Sonelix — ${isDark ? 'Dark' : 'Light'} Mode — '
-                '${account != null || auth.googleConnected || auth.spotifyConnected ? 'Connected Account' : 'Guest Mode'}',
+                account != null || auth.googleConnected || auth.spotifyConnected
+                    ? tr(context, 'mobile-accounts-connected-summary')
+                    : tr(context, 'mobile-accounts-guest-summary'),
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: 6),

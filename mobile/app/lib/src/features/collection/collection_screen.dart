@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../audio/audio_handler.dart';
 import '../../data/data_barrel.dart';
+import '../../localization/labels.dart';
 import '../../player/player_barrel.dart';
 import '../../theme/theme_barrel.dart';
 import '../../widgets/widgets_barrel.dart';
@@ -446,8 +447,8 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
 
   Widget _buildErrorState() {
     return SoneliErrorState(
-      title: 'Failed to load',
-      message: _error ?? 'Unknown error',
+      title: tr(context, 'mobile-generic-error'),
+      retryLabel: tr(context, 'ui-try-again'),
       onRetry: _load,
     );
   }
@@ -475,7 +476,7 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
     if (result is Err) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to update subscription: ${result.error}'),
+          content: Text(tr(context, 'mobile-subscription-update-failed')),
         ),
       );
       return;
@@ -505,7 +506,7 @@ class _CollectionScreenBodyState extends State<_CollectionScreenBody> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Playback failed: $error')),
+          SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
         );
       }
       return;

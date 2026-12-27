@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../localization/labels.dart';
 import 'update_controller.dart';
 
 class UpdateSettingsSection extends StatefulWidget {
@@ -56,34 +57,34 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Widg
             ),
             const Divider(height: 8),
             if (!c.isIOS)
-              ListTile(
+              SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.rocket_launch_outlined),
-                title: const Text('Update channel'),
+                title: Text(tr(context, 'mobile-update-channel')),
                 subtitle: Text(
                   c.includePrerelease
-                      ? 'Stable and optional pre-release builds'
-                      : 'Stable releases only',
+                      ? tr(context, 'mobile-update-channel-beta')
+                      : tr(context, 'mobile-update-channel-stable'),
                 ),
-                trailing: Switch.adaptive(
-                  value: c.includePrerelease,
-                  onChanged: c.busy ? null : c.setIncludePrerelease,
-                ),
+                value: c.includePrerelease,
+                onChanged: c.busy ? null : c.setIncludePrerelease,
               ),
             if (!c.isIOS)
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Auto-check for updates'),
-                subtitle: const Text('On startup, at most once every 24 hours'),
+                title: Text(tr(context, 'mobile-update-auto-check')),
+                subtitle: Text(
+                  tr(context, 'mobile-update-auto-check-subtitle'),
+                ),
                 value: c.autoCheck,
                 onChanged: c.setAutoCheck,
               ),
             if (!c.isIOS)
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Wi-Fi only downloads'),
-                subtitle: const Text(
-                  'Blocks updates on mobile data when enabled',
+                title: Text(tr(context, 'mobile-update-wifi-only')),
+                subtitle: Text(
+                  tr(context, 'mobile-update-wifi-only-subtitle'),
                 ),
                 value: c.wifiOnly,
                 onChanged: c.setWifiOnly,
@@ -103,7 +104,7 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Widg
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.system_update_alt),
-                label: const Text('Check for updates'),
+                label: Text(tr(context, 'mobile-update-check')),
               ),
             ],
             if (c.message != null) ...[

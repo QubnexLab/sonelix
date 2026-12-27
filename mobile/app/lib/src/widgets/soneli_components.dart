@@ -4,6 +4,7 @@
 /// AMOLED, accent, high-contrast and debug overrides reach all surfaces.
 library;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_barrel.dart';
@@ -63,11 +64,31 @@ class SoneliArtwork extends StatelessWidget {
     );
     final hasUrl = url != null && url!.isNotEmpty;
     final Widget image = hasUrl
-        ? Image.network(
-            url!,
-            fit: fit,
-            cacheWidth: cacheWidth,
-            errorBuilder: (_, _, _) => fallback,
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              // Decode only what the layout can display. Lists, tiles and hero
+              // art share one cached path instead of re-downloading full-size
+              // images on every scroll or rebuild.
+              final dpr = MediaQuery.of(context).devicePixelRatio;
+              final basis = constraints.hasBoundedWidth
+                  ? constraints.maxWidth
+                  : 96.0;
+              final decoded =
+                  (basis * dpr).clamp(96.0, 1024.0).round();
+              final targetWidth = cacheWidth ?? decoded;
+              return CachedNetworkImage(
+                imageUrl: url!,
+                fit: fit,
+                cacheWidth: targetWidth,
+                memCacheWidth: targetWidth,
+                placeholder: (_, _) => fallback,
+                errorWidget: (_, _, _) => fallback,
+                fadeInDuration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 150),
+                fadeInCurve: Curves.easeOut,
+              );
+            },
           )
         : fallback;
     return ClipRRect(
@@ -634,31 +655,106 @@ class SoneliLoadingState extends StatelessWidget {
   }
 }
 
-/// Static tonal placeholder block for loading skeletons.
-class SoneliSkeleton extends StatelessWidget {
+/// Tonal placeholder block for loading skeletons.
+///
+/// The shimmer is subtle and is disabled for reduce motion, high contrast and
+/// an explicit [shimmer] false, so it never becomes a motion or GPU problem.
+class SoneliSkeleton extends StatefulWidget {
   const SoneliSkeleton({
     super.key,
     this.width,
     this.height,
     this.radius = RadiusTokens.lg,
     this.circle = false,
+    this.shimmer = true,
   });
 
   final double? width;
   final double? height;
   final double radius;
   final bool circle;
+  final bool shimmer;
+
+  @override
+  State<SoneliSkeleton> createState() => _SoneliSkeletonState();
+}
+
+class _SoneliSkeletonState extends State<SoneliSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shimmer = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  bool _shouldAnimate(BuildContext context) =>
+      widget.shimmer &&
+      !MediaQuery.disableAnimationsOf(context) &&
+      !MediaQuery.highContrastOf(context);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_shouldAnimate(context) && !_shimmer.isAnimating) {
+      _shimmer.repeat();
+    } else if (!_shouldAnimate(context) && _shimmer.isAnimating) {
+      _shimmer.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _shimmer.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: width,
-      height: height,
+    final borderRadius = widget.circle
+        ? BorderRadius.circular(RadiusTokens.full)
+        : BorderRadius.circular(widget.radius);
+    final base = Container(
+      width: widget.width,
+      height: widget.height,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh,
-        shape: circle ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circle ? null : BorderRadius.circular(radius),
+        shape: widget.circle ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: widget.circle ? null : BorderRadius.circular(widget.radius),
+      ),
+    );
+    final animated = _shouldAnimate(context);
+    if (!animated) return base;
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: AnimatedBuilder(
+        animation: _shimmer,
+        builder: (context, _) {
+          final slide = -1.5 + _shimmer.value * 3;
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              base,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment(slide - 0.6, -0.4),
+                        end: Alignment(slide + 0.6, 0.4),
+                        colors: [
+                          scheme.onSurface.withValues(alpha: 0.0),
+                          scheme.onSurface.withValues(alpha: 0.07),
+                          scheme.onSurface.withValues(alpha: 0.0),
+                        ],
+                        stops: const [0.0, 0.5, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

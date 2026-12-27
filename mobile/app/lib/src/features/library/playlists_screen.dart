@@ -549,7 +549,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not play this item')),
+          SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
         );
       }
     }
@@ -688,22 +688,13 @@ class _TrackArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Icon(
-      Icons.music_note_rounded,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    );
-    final source = url;
-    if (source == null || source.isEmpty) return fallback;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: Image.network(
-          source,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => fallback,
-        ),
+    return SizedBox.square(
+      dimension: 48,
+      child: SoneliArtwork(
+        url: url,
+        radius: 6,
+        cacheWidth: 144,
+        icon: Icons.music_note_rounded,
       ),
     );
   }

@@ -47,6 +47,15 @@ keys = {
     "mobile-backup-summary-history", "mobile-backup-summary-stats",
     "mobile-backup-summary-settings",
     "settings-backup-restore", "settings-backup-restore-subtitle",
+    "mobile-about-byline", "mobile-accounts-guest-summary",
+    "mobile-accounts-connected-summary", "mobile-mini-player-open",
+    "mobile-update-channel", "mobile-update-channel-stable",
+    "mobile-update-channel-beta", "mobile-update-auto-check",
+    "mobile-update-auto-check-subtitle", "mobile-update-wifi-only",
+    "mobile-update-wifi-only-subtitle", "mobile-update-check",
+    "mobile-track-load-failed", "mobile-account-action-failed",
+    "mobile-sign-out-failed", "mobile-subscription-update-failed",
+    "mobile-offline", "mobile-generic-error",
 }
 catalogs = {}
 for locale in sorted((root / "locales").iterdir()):

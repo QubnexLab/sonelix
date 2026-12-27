@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../audio/audio_handler.dart';
 import '../../data/favorites_store.dart';
 import '../../data/listening_history.dart';
+import '../../localization/labels.dart';
 import '../../data/models.dart' as m;
 import '../../theme/theme_barrel.dart';
 import '../../widgets/widgets_barrel.dart';
@@ -60,7 +61,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not play this item')),
+          SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
         );
       }
     }

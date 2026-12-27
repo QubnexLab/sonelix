@@ -6,6 +6,12 @@ name: UI audit (manual)
 # artifact. It does not build the app, publish a release or change app source.
 on:
   workflow_dispatch:
+    inputs:
+      debug_run_id:
+        description: Android CI run ID containing the sonelix-android-debug artifact
+        required: false
+        default: '52088568662'
+        type: string
 
 permissions:
   contents: read
@@ -27,10 +33,12 @@ jobs:
       - name: Download existing debug APK artifact
         env:
           GH_TOKEN: ${{ github.token }}
+          DEBUG_RUN_ID: ${{ inputs.debug_run_id }}
         run: |
           set -euo pipefail
+          : "${DEBUG_RUN_ID:-52088568662}"
           mkdir -p debug
-          gh run download 52088568662 -R "$GITHUB_REPOSITORY" -n sonelix-android-debug -D debug
+          gh run download "$DEBUG_RUN_ID" -R "$GITHUB_REPOSITORY" -n sonelix-android-debug -D debug
           find debug -maxdepth 2 -type f -printf '%p\n'
 
       - name: Enable KVM access

@@ -525,7 +525,7 @@ class LibraryTrackTile extends StatelessWidget {
     if (result is! Ok || result.data == null) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load track: ${result.error ?? "Unknown error"}')),
+          SnackBar(content: Text(tr(context, 'mobile-track-load-failed'))),
         );
       }
       return;
@@ -540,7 +540,7 @@ class LibraryTrackTile extends StatelessWidget {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Playback failed: $error')),
+          SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
         );
       }
       return;

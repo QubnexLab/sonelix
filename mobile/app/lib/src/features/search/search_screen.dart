@@ -129,7 +129,10 @@ class _SearchScreenState extends State<SearchScreen> {
                     slivers: [
                       SliverPersistentHeader(
                         pinned: true,
-                        delegate: _FilterTabDelegate(controller: controller),
+                        delegate: _FilterTabDelegate(
+                          controller: controller,
+                          textScaler: MediaQuery.textScalerOf(context),
+                        ),
                       ),
                       if (controller.suggestions != null &&
                           (controller.suggestions!.terms.isNotEmpty ||
@@ -452,7 +455,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to load track: ${result.error ?? 'Unknown error'}'),
+            content: Text(tr(context, 'mobile-track-load-failed')),
           ),
         );
       }
@@ -467,7 +470,7 @@ class _SearchScreenState extends State<SearchScreen> {
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Playback failed: $error')),
+          SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
         );
       }
       return;
@@ -490,7 +493,7 @@ class _SearchScreenState extends State<SearchScreen> {
           } catch (error) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Playback failed: $error')),
+                SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
               );
             }
             return;
@@ -544,47 +547,80 @@ IconData _iconForTarget(CardTarget target) {
 /// Filter tabs for search.
 class _FilterTabDelegate extends SliverPersistentHeaderDelegate {
   final YtmSearchController controller;
+  final TextScaler textScaler;
 
-  const _FilterTabDelegate({required this.controller});
+  const _FilterTabDelegate({required this.controller, required this.textScaler});
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     final scheme = Theme.of(context).colorScheme;
+    final scaffold = Theme.of(context).scaffoldBackgroundColor;
     return Material(
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: scaffold,
       child: SizedBox(
-        height: 52,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: SpacingTokens.md),
+        height: maxExtent,
+        child: Stack(
           children: [
-            for (final filter in SearchFilter.values)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SpacingTokens.xs,
-                  vertical: SpacingTokens.xs,
-                ),
-                child: FilterChip(
-                  label: Text(filter.label),
-                  selected: controller.filter == filter,
-                  onSelected: (_) => controller.setFilter(filter),
-                  showCheckmark: false,
-                  shape: const StadiumBorder(),
-                  side: BorderSide(
-                    color: controller.filter == filter
-                        ? Colors.transparent
-                        : (MediaQuery.highContrastOf(context)
-                            ? scheme.onSurface
-                            : scheme.outlineVariant),
+            ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(
+                SpacingTokens.md,
+                SpacingTokens.xs,
+                SpacingTokens.xl,
+                SpacingTokens.xs,
+              ),
+              children: [
+                for (final filter in SearchFilter.values)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SpacingTokens.xs,
+                      vertical: SpacingTokens.xs,
+                    ),
+                    child: FilterChip(
+                      label: Text(filter.label),
+                      selected: controller.filter == filter,
+                      onSelected: (_) => controller.setFilter(filter),
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
+                      side: BorderSide(
+                        color: controller.filter == filter
+                            ? Colors.transparent
+                            : (MediaQuery.highContrastOf(context)
+                                ? scheme.onSurface
+                                : scheme.outlineVariant),
+                      ),
+                      backgroundColor: scheme.surfaceContainerHigh,
+                      selectedColor: scheme.primary,
+                      labelStyle: TypographyTokens.labelLarge.copyWith(
+                        color: controller.filter == filter ? scheme.onPrimary : scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                  backgroundColor: scheme.surfaceContainerHigh,
-                  selectedColor: scheme.primary,
-                  labelStyle: TypographyTokens.labelLarge.copyWith(
-                    color: controller.filter == filter ? scheme.onPrimary : scheme.onSurface,
-                    fontWeight: FontWeight.w600,
+              ],
+            ),
+            // A soft edge makes the horizontal overflow visible without
+            // covering the selected chip or intercepting taps.
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 28,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        scaffold.withValues(alpha: 0.0),
+                        scaffold.withValues(alpha: 0.92),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -592,10 +628,14 @@ class _FilterTabDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  double get maxExtent => 52;
+  double get maxExtent {
+    final scaled = (textScaler.scale(14) - 14) * 2.2;
+    final extra = scaled < 0 ? 0.0 : (scaled > 44 ? 44.0 : scaled);
+    return 52 + extra;
+  }
 
   @override
-  double get minExtent => 52;
+  double get minExtent => maxExtent;
 
   @override
   bool shouldRebuild(covariant SliverPersistentHeaderDelegate oldDelegate) {

@@ -309,23 +309,29 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
     final scheme = Theme.of(context).colorScheme;
     final accent = _dominantColor?.color ?? scheme.primary;
     final highContrast = MediaQuery.highContrastOf(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     switch (layout) {
       case 'immersive':
         final artUri = mediaItem.artUri;
         final scrim = highContrast ? 1.0 : null;
+        final expensiveBlur = !highContrast && !reduceMotion && artUri != null;
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (!highContrast && artUri != null)
+            if (expensiveBlur)
               ImageFiltered(
                 imageFilter: ImageFilter.blur(
-                  sigmaX: 34,
-                  sigmaY: 34,
+                  // A lower sigma keeps the wash recognizable while reducing
+                  // fill cost on low-end GPUs.
+                  sigmaX: 24,
+                  sigmaY: 24,
                   tileMode: TileMode.clamp,
                 ),
                 child: CachedNetworkImage(
                   imageUrl: artUri.toString(),
                   fit: BoxFit.cover,
+                  cacheWidth: 480,
+                  memCacheWidth: 480,
                   placeholder: (_, _) => ColoredBox(color: scheme.surfaceContainerHighest),
                   errorWidget: (_, _, _) => ColoredBox(color: scheme.surfaceContainerHighest),
                 ),

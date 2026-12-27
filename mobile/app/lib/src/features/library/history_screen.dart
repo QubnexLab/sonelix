@@ -139,7 +139,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not play this item')),
+          SnackBar(content: Text(tr(context, 'mobile-playback-failed'))),
         );
       }
     }

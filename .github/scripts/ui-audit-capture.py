@@ -405,6 +405,12 @@ def capture_playback_attempt(width: int, height: int) -> None:
     except RuntimeError:
         mini_body = None
     attempts = []
+    try:
+        open_point = find_node("Open now playing", by="desc", contains=True)
+    except RuntimeError:
+        open_point = None
+    if open_point is not None:
+        attempts.append(open_point)
     if mini_body is not None:
         attempts.append(mini_body)
     attempts.append((130, max(220, play_point[1] - 30)))

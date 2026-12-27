@@ -240,7 +240,7 @@ abstract final class AppBackupService {
       _malformed('exportedAtMs must be a non-negative integer');
     }
     final data = _objectKeyedMap(root['data'], 'data');
-    final playlists = _parseEntryList(data['playlists'], 'data.playlists');
+    final playlists = _parsePlaylists(data['playlists'], 'data.playlists');
     final favorites = _parseEntryList(data['favorites'], 'data.favorites');
     final history = _parseEntryList(data['history'], 'data.history');
     final stats = _parseStats(data['stats']);
@@ -350,6 +350,33 @@ abstract final class AppBackupService {
       final key = entry.key;
       if (key is! String) _malformed('$path keys must be strings');
       result[key] = entry.value;
+    }
+    return result;
+  }
+
+  static List<Map<String, dynamic>> _parsePlaylists(
+    Object? value,
+    String path,
+  ) {
+    if (value is! List) _malformed('$path must be a list');
+    final result = <Map<String, dynamic>>[];
+    final ids = <String>{};
+    for (var index = 0; index < value.length; index++) {
+      final item = _objectKeyedMap(value[index], '$path[$index]');
+      final id = item['id'];
+      if (id is! String || id.isEmpty) {
+        _malformed('$path[$index].id must be a non-empty string');
+      }
+      if (!ids.add(id)) _malformed('$path[$index].id is duplicated');
+      final name = item['name'];
+      if (name is! String || name.trim().isEmpty) {
+        _malformed('$path[$index].name must be a non-empty string');
+      }
+      final tracks = _parseEntryList(
+        item['tracks'],
+        '$path[$index].tracks',
+      );
+      result.add({'id': id, 'name': name, 'tracks': tracks});
     }
     return result;
   }

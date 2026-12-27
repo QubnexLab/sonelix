@@ -182,38 +182,10 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
 
   Future<void> _restoreFromPaste() async {
     if (_busy) return;
-    final controller = TextEditingController();
-    String? text;
-    try {
-      final pasted = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(tr(dialogContext, 'mobile-backup-paste-json')),
-          content: TextField(
-            key: const ValueKey('backup-paste-field'),
-            controller: controller,
-            maxLines: 10,
-            decoration: InputDecoration(
-              hintText: tr(dialogContext, 'mobile-backup-paste-hint'),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(tr(dialogContext, 'mobile-backup-cancel')),
-            ),
-            FilledButton(
-              key: const ValueKey('backup-paste-continue'),
-              onPressed: () => Navigator.pop(dialogContext, controller.text),
-              child: Text(tr(dialogContext, 'mobile-backup-import')),
-            ),
-          ],
-        ),
-      );
-      if (pasted != null) text = pasted;
-    } finally {
-      controller.dispose();
-    }
+    final text = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _PasteBackupDialog(),
+    );
     if (!mounted || text == null) return;
     await _previewAndRestore(text);
   }
@@ -408,6 +380,49 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PasteBackupDialog extends StatefulWidget {
+  const _PasteBackupDialog();
+
+  @override
+  State<_PasteBackupDialog> createState() => _PasteBackupDialogState();
+}
+
+class _PasteBackupDialogState extends State<_PasteBackupDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr(context, 'mobile-backup-paste-json')),
+      content: TextField(
+        key: const ValueKey('backup-paste-field'),
+        controller: _controller,
+        maxLines: 10,
+        decoration: InputDecoration(
+          hintText: tr(context, 'mobile-backup-paste-hint'),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr(context, 'mobile-backup-cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('backup-paste-continue'),
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(tr(context, 'mobile-backup-import')),
+        ),
+      ],
     );
   }
 }

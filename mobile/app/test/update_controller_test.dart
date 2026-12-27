@@ -404,15 +404,18 @@ void main() {
     source.result = UpdateCheckResult(latest: releaseWithAssets(version: '1.1.7'), updateAvailable: true);
     await controller.initialize();
     await controller.checkForUpdates();
+    platform.installNeedsPermission = true;
     await controller.downloadAndInstall();
     expect(downloader.calls, 2); // apk + sums
-    expect(platform.installCalls, 1);
+    expect(platform.installCalls, 0); // permission is requested first
     expect(controller.hasVerifiedDownload, isTrue);
+    expect(controller.phase, UpdatePhase.available);
 
+    platform.installNeedsPermission = false;
     platform.installedPath = null;
     await controller.downloadAndInstall();
     expect(downloader.calls, 2); // reused, no re-download
-    expect(platform.installCalls, 2); // one installer hand-off, not a duplicate
+    expect(platform.installCalls, 1); // one installer hand-off, not a duplicate
     expect(controller.phase, UpdatePhase.installing);
     expect(controller.message, contains('Installer opened'));
   });

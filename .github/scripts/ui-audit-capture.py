@@ -3,8 +3,10 @@
 
 This script intentionally does not change app source. It drives the already
 built debug APK through adb/uiautomator, saves real screenshots and hierarchy
-dumps, and records what could and could not be reached. Every step is wrapped
-so one unavailable screen does not hide the rest of the audit.
+dumps, and records what could and could not be reached. Flutter exposes its
+labels through accessibility content-desc rather than TextView text, so most
+lookups use content-desc. Every step is wrapped so one unavailable screen does
+not hide the rest of the audit.
 """
 from __future__ import annotations
 
@@ -39,6 +41,10 @@ def adb(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     )
 
 
+def adb_best_effort(*args: str) -> None:
+    adb(*args, check=False)
+
+
 def wait_for_boot() -> None:
     adb("wait-for-device")
     for _ in range(150):
@@ -57,14 +63,30 @@ def display_size() -> tuple[int, int]:
     return int(match.group(1)), int(match.group(2))
 
 
+def suppress_system_dialogs() -> None:
+    # The emulator launcher can show an ANR dialog over the app while the
+    # engine warms up. These settings keep system dialogs out of captures.
+    adb_best_effort("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+    adb_best_effort("shell", "settings", "put", "secure", "anr_show_background", "0")
+
+
 def install_and_launch() -> None:
     apks = sorted(Path("debug").rglob("*.apk"))
     if not apks:
         raise RuntimeError("no debug APK found under debug/")
     log(f"installing {apks[0]}")
     adb("install", "-r", str(apks[0]))
-    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
-    time.sleep(28)
+    suppress_system_dialogs()
+    launch_app()
+    time.sleep(30)
+    ensure_app_foreground()
+
+
+def launch_app() -> None:
+    adb_best_effort("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+    result = adb_best_effort("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    if result.returncode != 0:
+        log(f"am start failed, relying on monkey: {result.stderr.strip()}")
 
 
 def dump_hierarchy() -> str:
@@ -107,7 +129,7 @@ def attribute_name(by: str) -> str:
 def find_node(
     label: str,
     *,
-    by: str = "text",
+    by: str = "desc",
     contains: bool = True,
     clickable_preferred: bool = True,
     max_y: int | None = None,
@@ -147,13 +169,14 @@ def tap_point(x: int, y: int) -> None:
 def tap(
     label: str,
     *,
-    by: str = "text",
+    by: str = "desc",
     contains: bool = True,
     timeout: float = 10.0,
     max_y: int | None = None,
 ) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
+        dismiss_system_dialog_if_present()
         try:
             point = find_node(label, by=by, contains=contains, max_y=max_y)
         except RuntimeError:
@@ -173,6 +196,7 @@ def swipe(x1: int, y1: int, x2: int, y2: int, duration: int = 350) -> None:
 def capture(name: str, *, hierarchy: bool = True) -> None:
     SCREENSHOTS.mkdir(parents=True, exist_ok=True)
     HIERARCHY.mkdir(parents=True, exist_ok=True)
+    dismiss_system_dialog_if_present()
     png = SCREENSHOTS / f"{name}.png"
     with png.open("wb") as handle:
         subprocess.run(
@@ -189,6 +213,36 @@ def capture(name: str, *, hierarchy: bool = True) -> None:
     log(f"captured {png}")
 
 
+def dismiss_system_dialog_if_present() -> None:
+    try:
+        xml_text = dump_hierarchy()
+    except RuntimeError:
+        return
+    if "isn't responding" not in xml_text:
+        return
+    for label in ("Wait", "Close app"):
+        point = find_node(label, by="text", contains=False)
+        if point is not None:
+            if label == "Wait":
+                tap_point(*point)
+                time.sleep(1.0)
+                return
+
+
+def ensure_app_foreground() -> None:
+    dismiss_system_dialog_if_present()
+    try:
+        xml_text = dump_hierarchy()
+    except RuntimeError:
+        xml_text = ""
+    if PACKAGE in xml_text and ("Sonelix" in xml_text or "Feel every beat" in xml_text or "Home" in xml_text):
+        return
+    log("app not detected in foreground; relaunching")
+    launch_app()
+    time.sleep(20)
+    dismiss_system_dialog_if_present()
+
+
 def step(name: str, action: Callable[[], None]) -> None:
     entry: dict[str, object] = {"name": name}
     try:
@@ -203,100 +257,116 @@ def step(name: str, action: Callable[[], None]) -> None:
     time.sleep(0.8)
 
 
+def bottom_nav(index: int, label: str, width: int, height: int) -> None:
+    if tap(label, by="desc", contains=True, timeout=6):
+        time.sleep(1.0)
+        return
+    # Flutter labels nav destinations as "Search\nTab 2 of 4"; if content-desc
+    # lookup fails, use the deterministic four-column bottom bar geometry.
+    x = int(width * (index + 0.5) / 4)
+    y = height - 165
+    tap_point(x, y)
+
+
 def open_settings(width: int, height: int) -> None:
-    if tap("Settings", by="desc", contains=True, timeout=5):
+    if tap("Settings", by="desc", contains=True, timeout=6):
         time.sleep(1.5)
-        return
-    if tap("Settings", by="text", contains=True, timeout=3):
+    else:
+        # Home header tune button is top-right on both phone layouts.
+        tap_point(width - 70, 110)
         time.sleep(1.5)
-        return
-    # Home header tune button and Library app bar settings button are both
-    # near the top-right on a phone-sized emulator.
-    tap_point(width - 56, 96)
-    time.sleep(1.5)
+    try:
+        xml_text = dump_hierarchy()
+    except RuntimeError as error:
+        raise RuntimeError(f"settings did not open: {error}") from error
+    if "Backup and restore" not in xml_text and "Appearance" not in xml_text and "General" not in xml_text:
+        raise RuntimeError("settings sheet did not open")
 
 
 def close_overlay() -> None:
     adb("shell", "input", "keyevent", "4")
     time.sleep(1.2)
+    dismiss_system_dialog_if_present()
 
 
-def bottom_nav(index: int, label: str, width: int, height: int) -> None:
-    if tap(label, contains=False, timeout=5):
-        return
-    x = int(width * (index + 0.5) / 4)
-    y = height - 72
-    tap_point(x, y)
+def scroll_settings(width: int, height: int, *, up: bool, times: int = 2) -> None:
+    for _ in range(times):
+        if up:
+            swipe(width // 2, int(height * 0.30), width // 2, int(height * 0.82))
+        else:
+            swipe(width // 2, int(height * 0.82), width // 2, int(height * 0.30))
 
 
 def capture_theme_variants(width: int, height: int) -> None:
     open_settings(width, height)
-    # Scroll toward appearance controls; the sheet is long and emulator screens
-    # vary, so try a few positions before giving up.
-    for _ in range(3):
-        if tap("Light", contains=False, timeout=2) or tap("Dark", contains=False, timeout=2):
-            break
-        swipe(width // 2, int(height * 0.78), width // 2, int(height * 0.34))
-    if tap("Light", contains=False, timeout=4):
+    scroll_settings(width, height, up=True, times=3)
+    captured = False
+    if tap("Light", by="desc", contains=False, timeout=5):
         capture("theme-light")
-    if tap("Dark", contains=False, timeout=4):
+        captured = True
+    if tap("Dark", by="desc", contains=False, timeout=5):
         capture("theme-dark")
-    if tap("AMOLED black (dark mode)", contains=True, timeout=4):
+        captured = True
+    if tap("AMOLED black (dark mode)", by="desc", contains=True, timeout=5):
         capture("theme-amoled")
-    if tap("Accent color #6A5AE0", by="desc", contains=True, timeout=4):
+        captured = True
+    if tap("Accent color #6A5AE0", by="desc", contains=True, timeout=5):
         capture("theme-accent")
+        captured = True
+    if not captured:
+        raise RuntimeError("no theme controls were reachable in settings")
     close_overlay()
 
 
 def capture_playback_attempt(width: int, height: int) -> None:
-    # Try to reach a playable public result. If the network or engine cannot
-    # provide one, the step is recorded as failed and later player screens are
-    # not fabricated.
     bottom_nav(1, "Search", width, height)
     capture("search-empty")
     point = None
     try:
-        point = find_node("EditText", by="class", contains=True)
+        point = find_node("Songs, artists, albums, and playlists", by="desc", contains=True)
     except RuntimeError:
         point = None
+    if point is None:
+        point = find_node("EditText", by="class", contains=True)
     if point is None:
         point = (width // 2, int(height * 0.18))
     tap_point(*point)
     adb("shell", "input", "text", "daft%spunk")
     adb("shell", "input", "keyevent", "66")
-    time.sleep(9)
+    time.sleep(12)
     capture("search-results")
 
     result_point = None
     xml_text = dump_hierarchy()
+    excluded = {"See all", "Settings", "Home", "Search", "Library", "Explore", "Tab"}
     for attrs, bounds in parse_nodes(xml_text):
-        text = attrs.get("text", "").strip()
-        if not text or text in {"Home", "Search", "Library", "Explore"}:
+        desc = attrs.get("content-desc", "").strip()
+        if not desc or attrs.get("clickable") != "true":
             continue
-        if attrs.get("clickable") != "true":
+        if any(token in desc for token in excluded):
             continue
         x1, y1, x2, y2 = bounds
-        if y1 < height - 190:
+        if y1 < height - 260 and y2 > 300:
             result_point = ((x1 + x2) // 2, (y1 + y2) // 2)
             break
     if result_point is None:
         raise RuntimeError("no clickable search result found")
     tap_point(*result_point)
-    time.sleep(12)
+    time.sleep(14)
 
-    if not (tap("Pause", by="desc", contains=True, timeout=5) or
-            tap("Play", by="desc", contains=True, timeout=3)):
+    if not (tap("Pause", by="desc", contains=True, timeout=6) or
+            tap("Play", by="desc", contains=True, timeout=4)):
         raise RuntimeError("mini player did not appear after tapping a result")
-    # The mini player itself has no tooltip; tap its track title area above the
+    # The mini player body has no tooltip; tap its track-title area above the
     # bottom navigation bar to open Now Playing.
-    tap_point(width // 3, height - 170)
+    tap_point(width // 3, height - 190)
     time.sleep(3)
     capture("now-playing")
 
-    if tap("Lyrics", by="desc", contains=True, timeout=5) or tap("Lyrics", contains=True, timeout=3):
+    if tap("Lyrics", by="desc", contains=True, timeout=6):
         capture("lyrics")
         close_overlay()
-    if tap("Queue", by="desc", contains=True, timeout=5) or tap("Queue", contains=True, timeout=3):
+    if tap("Queue", by="desc", contains=True, timeout=6):
         capture("queue")
         close_overlay()
 
@@ -305,7 +375,7 @@ def capture_library_screens(width: int, height: int) -> None:
     bottom_nav(2, "Library", width, height)
     capture("library-guest")
     for label, name in (("Favorites", "favorites"), ("Playlists", "playlists"), ("History", "history")):
-        if tap(label, by="desc", contains=True, timeout=5) or tap(label, contains=True, timeout=3):
+        if tap(label, by="desc", contains=True, timeout=6):
             capture(name)
             close_overlay()
 
@@ -325,13 +395,13 @@ def main() -> int:
     step("settings-sheet", lambda: (open_settings(width, height), capture("settings-sheet"), close_overlay()))
     step("backup-restore", lambda: (
         open_settings(width, height),
-        tap("Backup and restore", contains=True, timeout=6),
+        tap("Backup and restore", by="desc", contains=True, timeout=6),
         capture("backup-restore"),
         close_overlay(),
     ))
     step("connected-accounts-google", lambda: (
         open_settings(width, height),
-        tap("Connected accounts", contains=True, timeout=6),
+        tap("Connected accounts", by="desc", contains=True, timeout=6),
         capture("connected-accounts-google"),
         close_overlay(),
     ))
@@ -340,18 +410,16 @@ def main() -> int:
     step("playback-now-playing-lyrics-queue", lambda: capture_playback_attempt(width, height))
     step("updater", lambda: (
         open_settings(width, height),
-        swipe(width // 2, int(height * 0.78), width // 2, int(height * 0.30)),
-        swipe(width // 2, int(height * 0.78), width // 2, int(height * 0.30)),
+        scroll_settings(width, height, up=False, times=3),
         capture("settings-updater"),
-        tap("Check for updates", contains=True, timeout=5),
-        time.sleep(6),
+        tap("Check for updates", by="desc", contains=True, timeout=6),
+        time.sleep(7),
         capture("updater-result"),
         close_overlay(),
     ))
 
-    # Final logcat snapshot for crash/animation context, without private data.
     try:
-        logcat = adb("shell", "logcat", "-d", "-t", "400").stdout
+        logcat = adb("shell", "logcat", "-d", "-t", "500").stdout
         SCREENSHOTS.joinpath("logcat-tail.txt").write_text(logcat, encoding="utf-8")
     except Exception:  # noqa: BLE001
         pass

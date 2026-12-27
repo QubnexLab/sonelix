@@ -199,8 +199,8 @@ void main() {
   test('invalid JSON is rejected before preferences change', () async {
     SharedPreferences.setMockInitialValues({'theme_name': 'Rose Aurora'});
     final prefs = await SharedPreferences.getInstance();
-    await expectLater(
-      AppBackupService.parseJson('not json'),
+    expect(
+      () => AppBackupService.parseJson('not json'),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.invalidJson)),
     );
@@ -208,13 +208,13 @@ void main() {
   });
 
   test('unrelated and newer-schema files are rejected', () async {
-    await expectLater(
-      AppBackupService.parseJson('{"version":2}'),
+    expect(
+      () => AppBackupService.parseJson('{"version":2}'),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.notAppBackup)),
     );
-    await expectLater(
-      AppBackupService.parseJson(jsonEncode({
+    expect(
+      () => AppBackupService.parseJson(jsonEncode({
         'format': kAppBackupFormat,
         'schemaVersion': kAppBackupSchemaVersion + 1,
         'data': {},
@@ -230,8 +230,8 @@ void main() {
     final data = Map<String, dynamic>.from(missingList['data']!);
     data['history'] = 'not a list';
     missingList['data'] = data;
-    await expectLater(
-      AppBackupService.parse(missingList),
+    expect(
+      () => AppBackupService.parse(missingList),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.malformedBackup)),
     );
@@ -242,8 +242,8 @@ void main() {
     entries.add(Map<String, dynamic>.from(entries.first));
     duplicateData['history'] = entries;
     duplicateHistory['data'] = duplicateData;
-    await expectLater(
-      AppBackupService.parse(duplicateHistory),
+    expect(
+      () => AppBackupService.parse(duplicateHistory),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.malformedBackup)),
     );
@@ -254,8 +254,8 @@ void main() {
     stats['totalPlays'] = -1;
     statsData['stats'] = stats;
     negativeStats['data'] = statsData;
-    await expectLater(
-      AppBackupService.parse(negativeStats),
+    expect(
+      () => AppBackupService.parse(negativeStats),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.malformedBackup)),
     );
@@ -266,8 +266,8 @@ void main() {
     settings['google_access_token'] = 'must-not-restore';
     settingsData['settings'] = settings;
     credentialSetting['data'] = settingsData;
-    await expectLater(
-      AppBackupService.parse(credentialSetting),
+    expect(
+      () => AppBackupService.parse(credentialSetting),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.invalidSettings)),
     );
@@ -278,8 +278,8 @@ void main() {
     themeSettings['theme_name'] = 'Not a palette';
     themeData['settings'] = themeSettings;
     invalidTheme['data'] = themeData;
-    await expectLater(
-      AppBackupService.parse(invalidTheme),
+    expect(
+      () => AppBackupService.parse(invalidTheme),
       throwsA(isA<AppBackupException>()
           .having((error) => error.code, 'code', AppBackupErrorCode.invalidSettings)),
     );

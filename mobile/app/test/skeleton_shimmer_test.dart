@@ -26,19 +26,21 @@ Future<void> _pumpSkeleton(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final shimmer = find.byKey(const ValueKey('soneli-skeleton-shimmer'));
+
   testWidgets('skeleton shimmers when motion is allowed', (tester) async {
     await _pumpSkeleton(tester, disableAnimations: false);
-    expect(find.byType(AnimatedBuilder), findsOneWidget);
+    expect(shimmer, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('reduce motion and high contrast disable the shimmer',
       (tester) async {
     await _pumpSkeleton(tester, disableAnimations: true);
-    expect(find.byType(AnimatedBuilder), findsNothing);
+    expect(shimmer, findsNothing);
 
     await _pumpSkeleton(tester, disableAnimations: false, highContrast: true);
-    expect(find.byType(AnimatedBuilder), findsNothing);
+    expect(shimmer, findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

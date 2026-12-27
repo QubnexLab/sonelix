@@ -726,6 +726,7 @@ class _SoneliSkeletonState extends State<SoneliSkeleton>
     return ClipRRect(
       borderRadius: borderRadius,
       child: AnimatedBuilder(
+        key: const ValueKey('soneli-skeleton-shimmer'),
         animation: _shimmer,
         builder: (context, _) {
           final slide = -1.5 + _shimmer.value * 3;

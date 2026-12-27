@@ -20,9 +20,9 @@ Three places carry the mobile version and must agree:
 
 | File | Field |
 | --- | --- |
-| `mobile/app/pubspec.yaml` | `version: 1.3.2+16` |
+| `mobile/app/pubspec.yaml` | `version: 1.3.3+17` |
 | `mobile/app/lib/src/update/update_constants.dart` | `kSonelixVersion`, `kSonelixVersionName`, `kSonelixVersionCode` |
-| Release tag | `v1.3.2+16` or `v1.3.2` |
+| Release tag | `v1.3.3+17` or `v1.3.3` |
 
 Android accepts an update only when the APK's `versionCode` is at least the
 release's build number and the signer matches. Never reuse a version code for a
@@ -78,6 +78,23 @@ Required secrets (names only):
   `Contents: read and write`
 
 As of 2026-12-27, the four Android signing secrets are configured. `PROGRESS_REPO_TOKEN` and the Apple signing secrets are not configured. Android verification builds can run, but publishing to `sonelix-progress` remains blocked until the owner adds `PROGRESS_REPO_TOKEN` and explicitly approves the release.
+
+### Configure `PROGRESS_REPO_TOKEN`
+
+Do this only after explicitly approving that future Android CI runs may publish to `QubnexLab/sonelix-progress`. Do not put the token in the repository, workflow file, issue, log or chat.
+
+1. Sign in to GitHub as the owner or an account with admin access to `QubnexLab/sonelix-progress`.
+2. Open **Settings → Developer settings → Fine-grained tokens → New token** (or create a token limited to `sonelix-progress`).
+3. Set **Repository access** to **Only select repositories** and choose `QubnexLab/sonelix-progress`.
+4. Set **Permissions → Contents** to **Read and write**. This is the minimum needed to create releases and upload assets. Do not grant admin or extra repository permissions.
+5. Set a short expiration appropriate for the release window, then create the token and copy it once.
+6. In `QubnexLab/sonelix`, open **Settings → Secrets and variables → Actions → New repository secret**.
+7. Name the secret exactly `PROGRESS_REPO_TOKEN` and paste the token as the value.
+8. Verify only the name exists, never the value:
+   `gh secret list -R QubnexLab/sonelix`
+9. Keep publishing disabled until a release is explicitly approved. The Android CI publish job still requires `build_release=true` plus `upload_release=true` or `publish_to_progress=true`, and the `release` environment.
+
+For Google OAuth console setup, follow `mobile/docs/google-oauth-verification.md`. It preserves the existing Web client and adds the new Android SHA-1 fingerprint; it does not authorize or approve the app by itself.
 
 ## Android release runbook
 

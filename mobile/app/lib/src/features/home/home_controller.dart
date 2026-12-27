@@ -13,12 +13,14 @@ class HomeController extends ChangeNotifier {
   bool _loading = false;
   bool _loadingMore = false;
   String? _error;
+  bool _stale = false;
   String? _continuation;
 
   HomePage? get homePage => _homePage;
   bool get loading => _loading;
   bool get loadingMore => _loadingMore;
   String? get error => _error;
+  bool get stale => _stale;
   bool get hasMore => _continuation != null;
   bool get hasData => _homePage != null;
 
@@ -38,15 +40,28 @@ class HomeController extends ChangeNotifier {
           _homePage = page;
           _continuation = page.continuation;
           _error = null;
+          _stale = false;
         case Err(error: final e):
-          _error = e;
-          _homePage = null;
-          _continuation = null;
+          // On refresh error, preserve cached home page and mark stale;
+          // on initial load with no prior data, show error.
+          if (_homePage != null) {
+            _stale = true;
+          } else {
+            _error = e;
+            _homePage = null;
+            _continuation = null;
+          }
       }
     } catch (e) {
-      _error = e.toString();
-      _homePage = null;
-      _continuation = null;
+      // On refresh error, preserve cached home page and mark stale;
+      // on initial load with no prior data, show error.
+      if (_homePage != null) {
+        _stale = true;
+      } else {
+        _error = e.toString();
+        _homePage = null;
+        _continuation = null;
+      }
     } finally {
       _loading = false;
       notifyListeners();

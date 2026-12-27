@@ -598,6 +598,40 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
     }
   }
 
+  Widget _staleBanner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.surfaceContainerHigh,
+      margin: const EdgeInsets.all(SpacingTokens.md),
+      child: ListTile(
+        leading: Icon(
+          Icons.cloud_off_rounded,
+          color: scheme.onSurface.withOpacity(0.6),
+          size: 28,
+        ),
+        title: Text(
+          tr(context, 'mobile-offline'),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        subtitle: Text(
+          tr(context, 'ui-try-again'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: scheme.onSurface.withOpacity(0.5),
+              ),
+        ),
+        trailing: IconButton(
+          icon: Icon(
+            Icons.refresh,
+            color: scheme.primary,
+            size: 24,
+          ),
+          onPressed: _controller.refresh,
+          tooltip: tr(context, 'retry'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -609,6 +643,9 @@ class _MoodScreenBodyState extends State<_MoodScreenBody> {
         message: _error,
         onRetry: _load,
       );
+    }
+    if (_controller.stale && _controller.homePage != null) {
+      return _staleBanner(context);
     }
     if (_page == null) {
       return const SoneliEmptyState(

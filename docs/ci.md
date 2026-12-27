@@ -26,9 +26,8 @@ Both cancel superseded runs on the same ref.
 ## Current hosted evidence
 
 On 2026-12-27, free GitHub-hosted `ubuntu-latest` Mobile CI run
-[52081149734](https://github.com/QubnexLab/sonelix/actions/runs/52081149734)
-passed for commit
-`59fc72a26af632d75009f3514983075556772961`:
+[52088548646](https://github.com/QubnexLab/sonelix/actions/runs/52088548646)
+passed for version `1.3.3+17`:
 
 ```
 flutter analyze --no-pub   -> No issues found
@@ -36,8 +35,19 @@ flutter test --no-pub      -> 224 tests passed, 9 skipped
 ```
 
 The same run passed version consistency, the Python tool tests, Rust core and
-FFI clippy/tests. The SBOM tool passes its unit tests and generates the
-components from the committed lockfiles.
+FFI clippy/tests.
+
+Android CI run
+[52088568662](https://github.com/QubnexLab/sonelix/actions/runs/52088568662)
+built and verified the signed `1.3.3+17` universal, arm64-v8a and x86_64 APKs
+and the AAB with the permanent signing certificate. Emulator startup smoke and
+the new-key signed `versionCode=16` to `17` in-place update smoke passed;
+`firstInstallTime` was preserved. Publishing remained disabled. The run needed
+one re-run of the update-smoke evidence upload after a GitHub artifact-service
+timeout; the product test itself had already passed in the first attempt.
+
+The SBOM tool passes its unit tests and generates 1047 components from the
+committed lockfiles.
 
 ## Signing secrets
 

@@ -71,7 +71,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('backup-restore-paste')));
     await tester.pumpAndSettle();
-    expect(find.text('Paste JSON'), findsOneWidget);
+    // The screen tile and the open dialog both carry the same label.
+    expect(find.text('Paste JSON'), findsNWidgets(2));
 
     await tester.enterText(
       find.byKey(const ValueKey('backup-paste-field')),

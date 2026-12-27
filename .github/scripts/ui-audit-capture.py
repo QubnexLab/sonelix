@@ -41,8 +41,8 @@ def adb(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     )
 
 
-def adb_best_effort(*args: str) -> None:
-    adb(*args, check=False)
+def adb_best_effort(*args: str) -> subprocess.CompletedProcess[str]:
+    return adb(*args, check=False)
 
 
 def wait_for_boot() -> None:

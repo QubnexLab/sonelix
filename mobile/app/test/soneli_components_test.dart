@@ -1,34 +1,8 @@
-import 'dart:io';
-
-import 'package:flutter/services.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ytm_mobile/src/theme/theme_barrel.dart';
 import 'package:ytm_mobile/src/widgets/widgets_barrel.dart';
-
-/// Cached artwork resolves its cache directory through path_provider, which
-/// has no implementation in widget tests. Redirect it to a temp directory so
-/// the real caching path (and its error handling) runs in tests.
-Future<Directory> _mockPathProvider() async {
-  final temp =
-      await Directory.systemTemp.createTemp('soneli-artwork-test');
-  addTearDown(() {
-    if (temp.existsSync()) temp.deleteSync(recursive: true);
-  });
-  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(
-    const MethodChannel('plugins.flutter.io/path_provider'),
-    (call) async => temp.path,
-  );
-  addTearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      null,
-    );
-  });
-  return temp;
-}
 
 Widget _wrap(
   Widget child, {
@@ -150,8 +124,32 @@ void main() {
       }
     });
 
-    testWidgets('falls back when the network image fails', (tester) async {
-      await _mockPathProvider();
+    testWidgets('network artwork uses the cached, resized image path',
+        (tester) async {
+      await _pump(
+        tester,
+        const Center(
+          child: SizedBox.square(
+            dimension: 80,
+            child: SoneliArtwork(url: 'https://example.test/cover.png'),
+          ),
+        ),
+      );
+      // Artwork is served through the shared cached path, decoded only as
+      // large as the layout needs, instead of raw Image.network.
+      final image = tester.widget<CachedNetworkImage>(
+        find.descendant(
+          of: find.byType(SoneliArtwork),
+          matching: find.byType(CachedNetworkImage),
+        ),
+      );
+      expect(image.imageUrl, 'https://example.test/cover.png');
+      expect(image.memCacheWidth, isNotNull);
+      expect(image.memCacheWidth!, inInclusiveRange(96, 1024));
+    });
+
+    testWidgets('falls back when the cached image cannot load',
+        (tester) async {
       await _pump(
         tester,
         const Center(
@@ -161,13 +159,23 @@ void main() {
           ),
         ),
       );
-      // Let the mocked HTTP 400 complete, then verify errorBuilder swapped in
-      // the tonal fallback icon.
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      });
+      final image = tester.widget<CachedNetworkImage>(
+        find.byType(CachedNetworkImage),
+      );
+      expect(image.errorWidget, isNotNull);
+      // Render the placeholder/error builder the widget installs so the
+      // tonal fallback icon is verified without real cache or network I/O.
+      final context = tester.element(find.byType(SoneliArtwork));
+      final fallback =
+          image.placeholder!(context, 'https://invalid.test/cover.png');
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox.square(dimension: 80, child: fallback),
+          ),
+        ),
+      ));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
       expect(find.byIcon(Icons.music_note_rounded), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

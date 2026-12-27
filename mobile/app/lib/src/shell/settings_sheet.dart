@@ -13,6 +13,7 @@ import '../localization/labels.dart';
 import '../theme/theme_barrel.dart';
 import '../update/update_settings_section.dart';
 import 'appearance_settings_section.dart';
+import 'backup_restore_screen.dart';
 import '../widgets/widgets_barrel.dart';
 
 /// Open the settings sheet.
@@ -117,6 +118,20 @@ void showSettingsSheet(BuildContext context) {
                 ],
                 const AppearanceSettingsSection(),
                 SoneliSettingsGroup(title: tr(context, 'settings-general'), children: [
+                  ListTile(
+                    key: const ValueKey('settings-backup-restore'),
+                    leading: const Icon(Icons.backup_outlined),
+                    title: Text(tr(context, 'settings-backup-restore')),
+                    subtitle: Text(tr(context, 'settings-backup-restore-subtitle')),
+                    onTap: () {
+                      final navigator = Navigator.of(context, rootNavigator: true);
+                      navigator.pop();
+                      navigator.push(MaterialPageRoute<void>(
+                        builder: (_) => const BackupRestoreScreen(),
+                      ));
+                    },
+                  ),
+                  const Divider(),
                   ListTile(
                     leading: const Icon(Icons.link),
                     title: const Text('Connected accounts'),

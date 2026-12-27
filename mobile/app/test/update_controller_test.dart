@@ -36,6 +36,7 @@ class FakePlatform implements UpdatePlatform {
   bool installOpened = true;
   bool installNeedsPermission = false;
   bool canInstall = true;
+  int installCalls = 0;
   String? installedPath;
   int? lastMinVersionCode;
   String? lastExpectedPackage;
@@ -88,6 +89,7 @@ class FakePlatform implements UpdatePlatform {
 
   @override
   Future<InstallResult> installApk(String path) async {
+    installCalls++;
     installedPath = path;
     return InstallResult(
       opened: installOpened,
@@ -404,11 +406,13 @@ void main() {
     await controller.checkForUpdates();
     await controller.downloadAndInstall();
     expect(downloader.calls, 2); // apk + sums
+    expect(platform.installCalls, 1);
     expect(controller.hasVerifiedDownload, isTrue);
 
     platform.installedPath = null;
     await controller.downloadAndInstall();
     expect(downloader.calls, 2); // reused, no re-download
+    expect(platform.installCalls, 2); // one installer hand-off, not a duplicate
     expect(controller.phase, UpdatePhase.installing);
     expect(controller.message, contains('Installer opened'));
   });

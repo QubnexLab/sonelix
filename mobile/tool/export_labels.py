@@ -30,6 +30,23 @@ keys = {
     "settings-speed", "player-sleep-timer", "player-sleep-off",
     "ui-more-options", "ui-queue", "settings-lyrics", "window-minimize",
     "settings-home", "settings-search", "nav-library", "ui-try-again",
+    "mobile-backup-title", "mobile-backup-export", "mobile-backup-export-subtitle",
+    "mobile-backup-import", "mobile-backup-import-subtitle",
+    "mobile-backup-export-ready", "mobile-backup-share-file", "mobile-backup-copy-json",
+    "mobile-backup-copied", "mobile-backup-export-failed",
+    "mobile-backup-paste-json", "mobile-backup-paste-hint",
+    "mobile-backup-cancel", "mobile-backup-close",
+    "mobile-backup-restore-title", "mobile-backup-restore-body",
+    "mobile-backup-restore-legacy-body", "mobile-backup-restore-confirm",
+    "mobile-backup-restored", "mobile-backup-restored-legacy",
+    "mobile-backup-restore-failed", "mobile-backup-error-invalid-json",
+    "mobile-backup-error-not-app-backup", "mobile-backup-error-unsupported-version",
+    "mobile-backup-error-malformed", "mobile-backup-error-invalid-settings",
+    "mobile-backup-file-failed", "mobile-backup-excluded-note",
+    "mobile-backup-summary-playlists", "mobile-backup-summary-favorites",
+    "mobile-backup-summary-history", "mobile-backup-summary-stats",
+    "mobile-backup-summary-settings",
+    "settings-backup-restore", "settings-backup-restore-subtitle",
 }
 catalogs = {}
 for locale in sorted((root / "locales").iterdir()):

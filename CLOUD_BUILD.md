@@ -127,8 +127,9 @@ plus the signed IPA and `SHA256SUMS-ios.txt` when signing succeeds.
 
 ## Secrets
 
-Only names are documented; values live in repository settings. None are
-currently configured.
+Only names are documented; values live in repository settings. As of
+2026-12-27, the Android signing secrets are configured. `PROGRESS_REPO_TOKEN`
+and the Apple signing secrets are not configured.
 
 | Secret | Used by |
 | --- | --- |
@@ -136,9 +137,9 @@ currently configured.
 | `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID` | iOS signed IPA |
 | `PROGRESS_REPO_TOKEN` | Publishing to `sonelix-progress` |
 
-Without the Android secrets, release builds fall back to the debug key and are
-for verification only. Without the Apple secrets, iOS runs compile an unsigned
-app and skip the IPA.
+Without the Android secrets, a signed release build fails its preflight; the
+default verification build is debug-signed and is never published. Without the
+Apple secrets, iOS runs compile an unsigned app and skip the IPA.
 
 ## Troubleshooting
 

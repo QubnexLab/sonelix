@@ -58,12 +58,13 @@ Android only applies an update in place when the certificate matches the install
 
 The installed app `1.2.0+13` uses a different signing certificate (`be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57`). Android does not allow in-place updates from a different signing key — attempting to install the new APK over the old one will fail with a signature mismatch. To migrate:
 
-1. **Export your data** from the app: History → Options → Export backup (JSON). Save this file securely.
-2. **Uninstall** Sonelix 1.2.0+13. This will erase local history, favorites, playlists, settings and queue state.
-3. **Install** Sonelix `1.3.2+16` from the GitHub Releases page.
-4. **Restore your data**: History → Options → Restore backup, and paste the exported JSON file. Your history, favorites and playlists will be recovered.
+1. **Export the data the old build can export.** In Sonelix `1.2.0+13`, open **History → options menu → Export backup (JSON)** and copy or save the complete JSON text. It contains listening history and listening statistics only.
+2. **Accept the remaining limits.** Sonelix `1.2.0+13` has no complete backup UI. Favorites, playlists, settings, recent searches and queued playback cannot be exported from that build, and uninstalling erases them.
+3. **Uninstall** Sonelix 1.2.0+13. This will erase its local data.
+4. **Install** Sonelix `1.3.2+16` or later from the GitHub Releases page.
+5. **Restore the old history file:** **Settings → General → Backup and restore → Paste JSON**. The new app recognizes the legacy history-only format. Then export a full backup from the same screen so future migrations include playlists, favorites, history, statistics and supported settings.
 
-Alternatively, if you do not uninstall, the new APK cannot be installed over the existing app. You must uninstall first to install 1.3.2+16.
+See [Backup and restore](backup-restore.md) and [Updating Sonelix](updating.md#migrating-from-12013) for details. The new APK cannot be installed over the old-key app; you must uninstall first.
 
 Debug builds and CI verification artifacts are never published as releases. Debug builds use a different application ID (`dev.ytmrs.ytm_mobile.debug`) and can be installed next to a release build for testing.
 
@@ -75,7 +76,7 @@ To add local music, open **Library**, choose **Open local audio**, and pick one 
 
 ## Updating
 
-Open **Settings â†’ Updates** and choose **Check for updates**, or wait for the automatic check. The default channel is stable. Enable the beta channel to include pre-releases.
+Open **Settings → General** (update section) and choose **Check for updates**, or wait for the automatic check. The default channel is stable. Enable the beta channel to include pre-releases.
 
 The updater downloads the APK and its checksum manifest over HTTPS, verifies both, checks the package ID, minimum version code and signing certificate, then opens Android's installer. A Wi-Fi-only preference is enabled by default and can be changed in the same section.
 
@@ -83,7 +84,7 @@ If Android blocks the install, allow Sonelix to install unknown apps in system s
 
 ## Uninstall
 
-Uninstalling removes the app, its local history, favorites, settings and cached audio files. Export history first from **History â†’ Export** if you want a copy.
+Uninstalling removes the app, its local history, favorites, settings and cached audio files. Export a full backup first from **Settings → General → Backup and restore** if you want a copy.
 
 ## Troubleshooting
 
@@ -96,5 +97,5 @@ Uninstalling removes the app, its local history, favorites, settings and cached 
 | Playback stops in the background | Disable battery optimization for Sonelix in system settings. |
 | Local files disappear | The document picker grants access per selection. Re-open the files if Android revoked the grant after a reboot or storage change. |
 
-For anything else, open an issue with the Android version, device model and app version from **Settings â†’ About**.
+For anything else, open an issue with the Android version, device model and app version from **Settings → General** (About Sonelix).
 

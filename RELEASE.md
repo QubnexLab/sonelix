@@ -5,7 +5,7 @@ How Sonelix versions, signs and publishes builds, and how to roll one back.
 ## Where releases live
 
 The Android in-app updater reads public GitHub Releases from
-**`QubnexLab/sonnelix-progress`** (the code constant is `kUpdateRepo` in
+**`QubnexLab/sonelix-progress`** (the code constant is `kUpdateRepo` in
 `mobile/app/lib/src/update/update_constants.dart`). The source repository
 `QubnexLab/sonelix` holds the code and CI, and may also receive signed assets
 for archival, but an APK published only to `sonelix` is invisible to the
@@ -53,10 +53,13 @@ A release qualifies only when it:
 - includes `SHA256SUMS.txt` with a SHA-256 line for that APK.
 
 The app then verifies HTTPS on every redirect, the checksum, the package ID
-`dev.ytmrs.ytm_mobile`, the minimum version code and the signing certificate
-`be1a65b50a4a092a1dab0954c32d43d338414d3da5db29b7d70d82cb84f25a57` before
-handing the file to Android's installer. Anything that fails a check is
-skipped, never installed.
+`dev.ytmrs.ytm_mobile`, the minimum version code and the signing certificate of
+the installed app before handing the file to Android's installer. Anything that
+fails a check is skipped, never installed. Builds published from `1.3.2+16`
+onward use certificate SHA-256
+`7b694db149a22f975985cd431995cb1776ada742c6d9441b50a495ba75656bb9`; Android CI
+compares every signed APK and AAB with
+`mobile/app/android/expected-signer.sha256` before artifacts can be published.
 
 ## Signing
 
@@ -64,7 +67,7 @@ The official Android certificate SHA-256 is stored in
 `mobile/app/android/expected-signer.sha256`. The keystore itself is outside the
 repository.
 
-Required repository secrets (names only):
+Required secrets (names only):
 
 - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`,
   `ANDROID_STORE_PASSWORD` - Android signing identity
@@ -74,13 +77,18 @@ Required repository secrets (names only):
 - `PROGRESS_REPO_TOKEN` - fine-grained token for `sonelix-progress` with
   `Contents: read and write`
 
-None are configured in the repository at the time of writing, so signed
-releases are blocked until the owner adds them.
+As of 2026-12-27, the four Android signing secrets are configured. `PROGRESS_REPO_TOKEN` and the Apple signing secrets are not configured. Android verification builds can run, but publishing to `sonelix-progress` remains blocked until the owner adds `PROGRESS_REPO_TOKEN` and explicitly approves the release.
 
 ## Android release runbook
 
-Preconditions: signing secrets and `PROGRESS_REPO_TOKEN` are set; the changes
-are on `main`; `flutter analyze` and `flutter test` pass.
+Publishing is disabled by default. Every dispatch input that can publish
+(`build_release`, `upload_release`, `publish_to_progress`) defaults to `false`,
+and the `publish` job also requires the `release` environment. Do not enable a
+publishing input without explicit owner approval.
+
+Preconditions: Android signing secrets and, for `sonelix-progress`,
+`PROGRESS_REPO_TOKEN` are set; the changes are on `main`; `flutter analyze` and
+`flutter test` pass on free GitHub-hosted runners.
 
 1. Bump `mobile/app/pubspec.yaml` and `update_constants.dart` together, and
    write the release notes.
@@ -88,7 +96,7 @@ are on `main`; `flutter analyze` and `flutter test` pass.
    `gh workflow run sonelix-android-ci.yml -R QubnexLab/sonelix -f smoke_test=true`
 3. Inspect the run: ABI inventory, package identity, manifest, signer and
    checksums must all pass. Download the emulator screenshot/log.
-4. Dispatch the release:
+4. After approval, dispatch the release:
    `gh workflow run sonelix-android-ci.yml -R QubnexLab/sonelix -f build_release=true -f publish_to_progress=true -f prerelease=true`
 5. Approve the `release` environment if required reviewers are configured.
 6. Verify the published release in `sonelix-progress`: `Sonelix-Android-universal.apk`
@@ -97,7 +105,9 @@ are on `main`; `flutter analyze` and `flutter test` pass.
    retention before promoting to stable.
 
 The publish job runs only after a successful signed build, re-verifies the
-checksum manifest, and never attaches debug-signed or unsigned artifacts.
+checksum manifest, package identity and signer, refuses an existing release tag,
+refuses a build number that does not increase the highest published build number,
+and never attaches debug-signed or unsigned artifacts.
 
 ## iOS release runbook
 

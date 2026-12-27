@@ -18,6 +18,16 @@ enum BrightnessMode {
   dark,
 }
 
+/// Supported Now Playing layouts. Keeping this public lets backup validation
+/// reject a player layout this build cannot apply.
+const Set<String> kPlayerLayoutIds = {
+  'signature',
+  'immersive',
+  'minimal',
+  'material',
+  'compact',
+};
+
 /// Controller for the app's theme state.
 ///
 /// Manages:
@@ -105,21 +115,37 @@ class ThemeController extends ChangeNotifier {
   /// Initialize the controller from stored preferences.
   Future<void> initialize() async {
     if (_initialized) return;
+    await _loadFromPreferences();
+    _initialized = true;
+    notifyListeners();
+  }
 
+  /// Re-read preferences after a backup restore so in-memory appearance
+  /// settings match the restored file without requiring an app restart.
+  Future<void> reloadFromPreferences() async {
+    await _loadFromPreferences();
+    _initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> _loadFromPreferences() async {
     final prefs = await SharedPreferences.getInstance();
+    _palette = kStudioPalette;
+    _brightnessMode = BrightnessMode.system;
+    _accentSeed = null;
+    _playerLayout = 'signature';
     _translucent = prefs.getBool('appearance_translucency') ?? true;
     _reduceMotion = prefs.getBool('appearance_reduce_motion') ?? false;
     _animatedArtwork = prefs.getBool('appearance_animated_artwork') ?? true;
     _amoled = prefs.getBool('appearance_amoled') ?? false;
     _highContrast = prefs.getBool('appearance_high_contrast') ?? false;
     final accent = prefs.getInt('appearance_accent_seed');
-    _accentSeed = accent == null ? null : Color(accent);
-    const allowedLayouts = {'signature', 'immersive', 'minimal', 'material', 'compact'};
+    if (accent != null) _accentSeed = Color(accent);
     final storedLayout = prefs.getString('appearance_player_layout');
-    _playerLayout = allowedLayouts.contains(storedLayout) ? storedLayout! : 'signature';
+    if (storedLayout != null && kPlayerLayoutIds.contains(storedLayout)) {
+      _playerLayout = storedLayout;
+    }
     final themeName = prefs.getString(_kThemeNameKey);
-    final brightnessIndex = prefs.getInt(_kBrightnessKey);
-
     if (themeName != null) {
       final palette = getPaletteByName(themeName);
       if (palette != null) {
@@ -127,14 +153,12 @@ class ThemeController extends ChangeNotifier {
       }
     }
 
+    final brightnessIndex = prefs.getInt(_kBrightnessKey);
     if (brightnessIndex != null &&
         brightnessIndex >= 0 &&
         brightnessIndex < BrightnessMode.values.length) {
       _brightnessMode = BrightnessMode.values[brightnessIndex];
     }
-
-    _initialized = true;
-    notifyListeners();
   }
 
   /// Set the theme palette by name.
@@ -180,8 +204,7 @@ class ThemeController extends ChangeNotifier {
   }
 
   Future<void> setPlayerLayout(String layout) async {
-    const allowed = {'signature', 'immersive', 'minimal', 'material', 'compact'};
-    _playerLayout = allowed.contains(layout) ? layout : 'signature';
+    _playerLayout = kPlayerLayoutIds.contains(layout) ? layout : 'signature';
     notifyListeners();
     await (await SharedPreferences.getInstance()).setString('appearance_player_layout', _playerLayout);
   }

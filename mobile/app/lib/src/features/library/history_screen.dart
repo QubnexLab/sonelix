@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async' show unawaited;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +7,8 @@ import '../../audio/audio_handler.dart';
 import '../../data/favorites_store.dart';
 import '../../data/listening_history.dart';
 import '../../data/models.dart' as m;
+import '../../localization/labels.dart';
+import '../../shell/backup_restore_screen.dart';
 import '../../theme/theme_barrel.dart';
 import '../../widgets/widgets_barrel.dart';
 import 'insights_screen.dart';
@@ -95,71 +97,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     await _load();
   }
 
-  Future<void> _export() async {
-    final prefs = await SharedPreferences.getInstance();
-    final payload = ListeningHistoryStore(prefs).exportJson();
-    if (!mounted) return;
-    final text = const JsonEncoder.withIndent('  ').convert(payload);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backup (JSON)'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(child: SelectableText(text)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+  Future<void> _openBackupRestore() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const BackupRestoreScreen()),
     );
-  }
-
-  Future<void> _import() async {
-    final controller = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Restore backup JSON'),
-        content: TextField(
-          controller: controller,
-          maxLines: 8,
-          decoration: const InputDecoration(hintText: 'Paste backup JSON here'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final decoded = jsonDecode(controller.text);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('Invalid backup');
-      }
-      final prefs = await SharedPreferences.getInstance();
-      final success = await ListeningHistoryStore(prefs).importJson(decoded);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(success ? 'Backup restored' : 'Invalid backup')),
-      );
-      await _load();
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invalid backup JSON')),
-      );
-    }
+    if (mounted) await _load();
   }
 
   String _fmtDurationMs(int ms) {
@@ -225,32 +167,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
             tooltip: 'History options',
             onSelected: (value) {
               switch (value) {
-                case 'export':
-                  _export();
-                case 'import':
-                  _import();
+                case 'backup':
+                  unawaited(_openBackupRestore());
                 case 'clear':
-                  _clear();
+                  unawaited(_clear());
               }
             },
-            itemBuilder: (_) => const [
+            itemBuilder: (context) => [
               PopupMenuItem(
-                value: 'export',
+                value: 'backup',
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.file_upload_outlined),
-                  title: Text('Export backup'),
+                  leading: const Icon(Icons.backup_outlined),
+                  title: Text(tr(context, 'settings-backup-restore')),
                 ),
               ),
-              PopupMenuItem(
-                value: 'import',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.file_download_outlined),
-                  title: Text('Restore backup'),
-                ),
-              ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: 'clear',
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,

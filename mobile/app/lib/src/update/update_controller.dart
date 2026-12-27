@@ -119,6 +119,20 @@ class UpdateController extends ChangeNotifier {
     } catch (_) {
       _appInfo = null;
     }
+    await _loadPreferences();
+    _initialized = true;
+    notifyListeners();
+  }
+
+  /// Re-read updater preferences after a backup restore. The verified APK
+  /// state is loaded from the restored preferences, which never contain
+  /// temporary download paths or checksums.
+  Future<void> reloadPreferences() async {
+    await _loadPreferences();
+    notifyListeners();
+  }
+
+  Future<void> _loadPreferences() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _autoCheck = prefs.getBool(kUpdateAutoCheckKey) ?? true;
@@ -134,8 +148,6 @@ class UpdateController extends ChangeNotifier {
     } catch (_) {
       // Defaults remain usable if preferences are unavailable.
     }
-    _initialized = true;
-    notifyListeners();
   }
 
   Future<UpdateCheckResult?> maybeAutoCheck() async {

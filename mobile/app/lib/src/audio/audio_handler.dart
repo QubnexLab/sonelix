@@ -544,6 +544,19 @@ class PlayerController extends ChangeNotifier implements NowPlayingController {
     } catch (_) {}
   }
 
+  /// Re-read saved audio preferences after a backup restore. Playback state
+  /// and the queue are untouched; only speed and device effects are applied.
+  Future<void> reloadAudioSettings() async {
+    _preferences = await SharedPreferences.getInstance();
+    await _restoreAudioSettings().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {
+        debugPrint('[ytm_audio] reloadAudioSettings timeout');
+      },
+    );
+    _emitState();
+  }
+
   Future<void> _restoreAudioSettings() async {
     final prefs = _preferences;
     if (prefs == null) return;

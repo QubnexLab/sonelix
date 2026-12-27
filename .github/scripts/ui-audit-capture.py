@@ -384,28 +384,44 @@ def capture_playback_attempt(width: int, height: int) -> None:
             break
     if play_point is None:
         raise RuntimeError("mini player did not appear after tapping a result")
-    # The mini player opens on an upward drag. Its body is not always exposed
-    # as clickable, so drive the gesture from a point above the Play button.
-    drag_x = width // 3
-    drag_y = max(220, play_point[1] - 40)
-    swipe(drag_x, drag_y, drag_x, drag_y - 360, 120)
-    time.sleep(4)
-    capture("now-playing")
-    try:
-        player_xml = dump_hierarchy()
-    except RuntimeError:
-        player_xml = ""
-    if "Player layout" not in player_xml and "Queue" not in player_xml:
-        # Fallback: tap the mini player artwork/title area directly.
-        tap_point(130, max(220, play_point[1] - 30))
-        time.sleep(4)
-        capture("now-playing")
+
+    def player_open() -> bool:
         try:
-            player_xml = dump_hierarchy()
+            xml = dump_hierarchy()
         except RuntimeError:
-            player_xml = ""
-        if "Player layout" not in player_xml and "Queue" not in player_xml:
-            raise RuntimeError("Now Playing did not open from the mini player")
+            return False
+        return "Player layout" in xml or "Queue" in xml
+
+    # Prefer tapping the exposed mini-player body; otherwise tap its artwork.
+    # A swipe is only a last resort because it can scroll the search list.
+    mini_body = None
+    try:
+        for attrs, bounds in parse_nodes(dump_hierarchy()):
+            desc = attrs.get("content-desc", "")
+            x1, y1, x2, y2 = bounds
+            if attrs.get("clickable") == "true" and "\n" in desc and y1 >= 1860 and y2 <= 2145:
+                mini_body = ((x1 + x2) // 2, (y1 + y2) // 2)
+                break
+    except RuntimeError:
+        mini_body = None
+    attempts = []
+    if mini_body is not None:
+        attempts.append(mini_body)
+    attempts.append((130, max(220, play_point[1] - 30)))
+    attempts.append((width // 2, max(220, play_point[1] - 70)))
+    for point in attempts:
+        tap_point(*point)
+        time.sleep(3)
+        if player_open():
+            break
+    if not player_open():
+        drag_x = width // 3
+        drag_y = max(220, play_point[1] - 40)
+        swipe(drag_x, drag_y, drag_x, drag_y - 360, 120)
+        time.sleep(3)
+    capture("now-playing")
+    if not player_open():
+        raise RuntimeError("Now Playing did not open from the mini player")
 
     if tap("Lyrics", by="desc", contains=True, timeout=6):
         time.sleep(1.5)

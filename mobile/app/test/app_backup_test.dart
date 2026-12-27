@@ -94,9 +94,9 @@ void main() {
     expect(backup.schemaVersion, kAppBackupSchemaVersion);
     expect(backup.exportedAtMs, DateTime.utc(2026, 12, 27, 10, 30).millisecondsSinceEpoch);
     expect(backup.appVersion, kSonelixVersion);
-    expect(backup.playlists.single.name, 'Road trip');
+    expect(backup.playlists.single['name'], 'Road trip');
     expect(backup.playlists.single['tracks'], hasLength(2));
-    expect(backup.favorites.single.id, 'track-1');
+    expect(backup.favorites.single['id'], 'track-1');
     expect(backup.history.map((entry) => entry['id']), ['track-1', 'track-2']);
     expect(backup.stats['totalPlays'], 2);
     expect(backup.stats['totalDurationMs'], 90000);
@@ -179,7 +179,7 @@ void main() {
     final backup = AppBackupService.parse(legacy);
 
     expect(backup.legacyHistoryOnly, isTrue);
-    expect(backup.history.single.id, 'old-1');
+    expect(backup.history.single['id'], 'old-1');
     expect(backup.stats['totalDurationMs'], 45000);
     expect(backup.playlists, isEmpty);
     expect(backup.favorites, isEmpty);

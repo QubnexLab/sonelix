@@ -23,17 +23,21 @@ Both cancel superseded runs on the same ref.
   test on macOS, unsigned device compile, optional signed IPA.
 - `.github/workflows/desktop-ci.yml` - Windows, Linux and macOS desktop builds.
 
-## Current local evidence
+## Current hosted evidence
 
-With Flutter 3.50.2 on Windows:
+On 2026-12-27, free GitHub-hosted `ubuntu-latest` Mobile CI run
+[52081149734](https://github.com/QubnexLab/sonelix/actions/runs/52081149734)
+passed for commit
+`59fc72a26af632d75009f3514983075556772961`:
 
 ```
 flutter analyze --no-pub   -> No issues found
-flutter test --no-pub      -> 223 tests passed
+flutter test --no-pub      -> 224 tests passed, 9 skipped
 ```
 
-The SBOM tool passes its six unit tests and generates 1047 components from the
-committed lockfiles.
+The same run passed version consistency, the Python tool tests, Rust core and
+FFI clippy/tests. The SBOM tool passes its unit tests and generates the
+components from the committed lockfiles.
 
 ## Signing secrets
 

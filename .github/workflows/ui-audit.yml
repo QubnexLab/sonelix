@@ -1,0 +1,58 @@
+name: UI audit (manual)
+
+# Manual visual-audit capture. It reuses the already built debug x86_64 APK
+# artifact, boots a free GitHub-hosted emulator, captures real screenshots and
+# the uiautomator hierarchy for each reachable screen, and uploads them as an
+# artifact. It does not build the app, publish a release or change app source.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    name: Capture emulator screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download existing debug APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p debug
+          gh run download 52088568662 -R "$GITHUB_REPOSITORY" -n sonelix-android-debug -D debug
+          find debug -maxdepth 2 -type f -printf '%p\n'
+
+      - name: Capture emulator screenshots
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -euo pipefail
+            python3 .github/scripts/ui-audit-capture.py
+
+      - name: Upload UI audit evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ui-audit-screenshots
+          path: |
+            screenshots/**
+            ui-audit-manifest.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -384,22 +384,11 @@ def capture_playback_attempt(width: int, height: int) -> None:
             break
     if play_point is None:
         raise RuntimeError("mini player did not appear after tapping a result")
-    # Open Now Playing with the mini player's upward-drag gesture; a plain tap
-    # on its artwork can be ambiguous in the accessibility hierarchy.
-    mini_body = None
-    try:
-        for attrs, bounds in parse_nodes(dump_hierarchy()):
-            desc = attrs.get("content-desc", "")
-            x1, y1, x2, y2 = bounds
-            if attrs.get("clickable") == "true" and "\n" in desc and y1 >= 1860 and y2 <= 2145:
-                mini_body = ((x1 + x2) // 2, (y1 + y2) // 2)
-                break
-    except RuntimeError:
-        mini_body = None
-    if mini_body is not None:
-        swipe(mini_body[0], mini_body[1], mini_body[0], mini_body[1] - 360, 140)
-    else:
-        tap_point(width // 3, max(160, play_point[1] - 52))
+    # The mini player opens on an upward drag. Its body is not always exposed
+    # as clickable, so drive the gesture from a point above the Play button.
+    drag_x = width // 3
+    drag_y = max(220, play_point[1] - 40)
+    swipe(drag_x, drag_y, drag_x, drag_y - 360, 120)
     time.sleep(4)
     capture("now-playing")
     try:
@@ -407,15 +396,14 @@ def capture_playback_attempt(width: int, height: int) -> None:
     except RuntimeError:
         player_xml = ""
     if "Player layout" not in player_xml and "Queue" not in player_xml:
-        # Retry with a direct tap on the mini player body.
-        if mini_body is not None:
-            tap_point(*mini_body)
-            time.sleep(4)
-            capture("now-playing")
-            try:
-                player_xml = dump_hierarchy()
-            except RuntimeError:
-                player_xml = ""
+        # Fallback: tap the mini player artwork/title area directly.
+        tap_point(130, max(220, play_point[1] - 30))
+        time.sleep(4)
+        capture("now-playing")
+        try:
+            player_xml = dump_hierarchy()
+        except RuntimeError:
+            player_xml = ""
         if "Player layout" not in player_xml and "Queue" not in player_xml:
             raise RuntimeError("Now Playing did not open from the mini player")
 

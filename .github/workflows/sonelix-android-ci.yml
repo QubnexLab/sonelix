@@ -50,6 +50,9 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.2'
   CARGO_TERM_COLOR: always
+  # Pinned so verification never depends on whichever build-tools happens to
+  # sort last in the runner SDK (37.0.0 changed apksigner --print-certs output).
+  ANDROID_BUILD_TOOLS_VERSION: '36.0.0'
 
 jobs:
   android:
@@ -69,6 +72,22 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+
+      - name: Ensure pinned Android build-tools
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -d "$SDK"
+          BT="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          if [ ! -x "$BT/apksigner" ] || [ ! -x "$BT/aapt2" ]; then
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            test -x "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$SDK" --install "build-tools;$ANDROID_BUILD_TOOLS_VERSION" >/dev/null
+          fi
+          test -x "$BT/apksigner"
+          test -x "$BT/aapt2"
+          echo "Pinned Android build-tools: $BT"
+          "$BT/apksigner" version
 
       - name: Preflight release signing
         id: signing
@@ -255,6 +274,38 @@ jobs:
           flutter build apk "${FLAGS[@]}" --split-per-abi --target-platform android-arm64,android-x64
           flutter build appbundle "${FLAGS[@]}" --target-platform android-arm64,android-x64
 
+      - name: Stage UNVERIFIED diagnostic artifacts
+        run: |
+          set -euo pipefail
+          rm -rf unverified-diagnostics
+          mkdir -p unverified-diagnostics
+          APK=mobile/app/build/app/outputs/flutter-apk
+          cp "$APK/app-release.apk" unverified-diagnostics/Sonelix-Android-universal-UNVERIFIED.apk
+          cp "$APK/app-arm64-v8a-release.apk" unverified-diagnostics/Sonelix-Android-arm64-v8a-UNVERIFIED.apk
+          cp "$APK/app-x86_64-release.apk" unverified-diagnostics/Sonelix-Android-x86_64-UNVERIFIED.apk
+          cp mobile/app/build/app/outputs/bundle/release/app-release.aab \
+            unverified-diagnostics/Sonelix-Android-UNVERIFIED.aab
+          cat > unverified-diagnostics/README-UNVERIFIED.txt <<'EOF'
+          UNVERIFIED BUILD OUTPUTS - DO NOT INSTALL OR PUBLISH
+
+          These files were copied immediately after the Flutter build, before
+          ABI, manifest, package identity or signature verification completed.
+          They are retained only for offline verification diagnostics and must
+          never be published as a release or installed on a device.
+          EOF
+          cd unverified-diagnostics
+          sha256sum ./*-UNVERIFIED.apk ./*-UNVERIFIED.aab > SHA256SUMS-UNVERIFIED.txt
+          cat README-UNVERIFIED.txt
+          cat SHA256SUMS-UNVERIFIED.txt
+
+      - name: Upload UNVERIFIED diagnostic artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonelix-android-unverified-apks
+          path: unverified-diagnostics/*
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Check native ABI inventories
         working-directory: mobile/app
         run: |
@@ -272,8 +323,8 @@ jobs:
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          AAPT=$(find "$SDK/build-tools" -name aapt2 | sort -V | tail -1)
-          test -n "$AAPT"
+          AAPT="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION/aapt2"
+          test -x "$AAPT"
           EXPECTED="package: name='dev.ytmrs.ytm_mobile' versionCode='$BUILD' versionName='$VERSION'"
           for apk in build/app/outputs/flutter-apk/app-release.apk \
                      build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
@@ -294,23 +345,161 @@ jobs:
 
       - name: Verify signatures
         working-directory: mobile/app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+          EXPECTED_SIGNER_REQUIRED: ${{ github.event_name == 'push' || inputs.build_release == true }}
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort -V | tail -1)
-          test -n "$APKSIGNER"
+          BT="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          APKSIGNER="$BT/apksigner"
+          AAPT="$BT/aapt2"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          command -v jarsigner >/dev/null
+          command -v keytool >/dev/null
           EXPECTED=$(tr -d '[:space:]' < android/expected-signer.sha256 | tr 'A-F' 'a-f')
           printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$'
+
+          DIAG="$GITHUB_WORKSPACE/signature-diagnostics"
+          rm -rf "$DIAG"
+          mkdir -p "$DIAG"
+          {
+            echo "UNVERIFIED SIGNATURE DIAGNOSTICS ONLY - NO SECRETS OR KEY MATERIAL"
+            echo "ANDROID_BUILD_TOOLS_VERSION=$ANDROID_BUILD_TOOLS_VERSION"
+            echo "APKSIGNER=$APKSIGNER"
+            echo "EXPECTED_SHA256=$EXPECTED"
+            echo "JAVA_VERSION:"
+            java -version 2>&1
+            echo "APKSIGNER_VERSION:"
+            "$APKSIGNER" version 2>&1 || true
+            echo "APK_FILES:"
+            ls -l build/app/outputs/flutter-apk/app-release.apk \
+              build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+              build/app/outputs/flutter-apk/app-x86_64-release.apk \
+              build/app/outputs/bundle/release/app-release.aab
+            sha256sum build/app/outputs/flutter-apk/app-release.apk \
+              build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+              build/app/outputs/flutter-apk/app-x86_64-release.apk \
+              build/app/outputs/bundle/release/app-release.aab
+          } > "$DIAG/environment.txt"
+          cat "$DIAG/environment.txt"
+
           for apk in build/app/outputs/flutter-apk/app-release.apk \
                      build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
                      build/app/outputs/flutter-apk/app-x86_64-release.apk; do
-            "$APKSIGNER" verify "$apk"
-            ACTUAL=$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')
-            echo "$apk signer: $ACTUAL"
-            if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.build_release }}" = "true" ]; then
-              test "$ACTUAL" = "$EXPECTED"
+            test -s "$apk"
+            unzip -tq "$apk" >/dev/null
+            NAME=$(basename "$apk")
+            OUT="$DIAG/$NAME.verify.stdout.txt"
+            ERR="$DIAG/$NAME.verify.stderr.txt"
+            STATUS=0
+            set +e
+            "$APKSIGNER" verify --verbose --print-certs "$apk" >"$OUT" 2>"$ERR"
+            STATUS=$?
+            set -e
+            echo "=== $apk ==="
+            echo "apksigner verify --verbose --print-certs exit status: $STATUS"
+            echo "--- stdout ---"
+            cat "$OUT"
+            echo "--- stderr ---"
+            cat "$ERR"
+            if [ "$STATUS" -ne 0 ]; then
+              echo "Signature verification failed for $apk with exit status $STATUS." >&2
+              exit 1
             fi
+            # Only extract/compare the certificate after apksigner succeeded.
+            grep -Fxq 'Verifies' "$OUT"
+            grep -Fxq 'Number of signers: 1' "$OUT"
+            if ! grep -Eq '^Verified using (v2|v3|v3\.1|v3\.2) scheme .*: true$' "$OUT"; then
+              echo "No modern APK signature scheme verified for $apk." >&2
+              exit 1
+            fi
+            mapfile -t DIGESTS < <(sed -n \
+              -e 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
+              -e 's/^V[0-9.]* Signer: certificate SHA-256 digest:[[:space:]]*//p' \
+              "$OUT" | sed 's/[[:space:]]*$//' | tr 'A-F' 'a-f')
+            if [ "${#DIGESTS[@]}" -ne 1 ]; then
+              echo "Expected exactly one signer certificate SHA-256 digest for $apk, found ${#DIGESTS[@]}." >&2
+              exit 1
+            fi
+            ACTUAL="${DIGESTS[0]}"
+            printf '%s\n' "$ACTUAL" | grep -Eq '^[0-9a-f]{64}$'
+            echo "$apk signer SHA-256: $ACTUAL"
+            if [ "$EXPECTED_SIGNER_REQUIRED" = "true" ]; then
+              if [ "$ACTUAL" != "$EXPECTED" ]; then
+                echo "Signer mismatch for $apk: expected $EXPECTED, got $ACTUAL." >&2
+                exit 1
+              fi
+              echo "$apk signer matches expected-signer.sha256."
+            else
+              echo "Non-release verification run: signer is $ACTUAL (verification artifacts are never published)."
+            fi
+            BADGING=$("$AAPT" dump badging "$apk" | head -1)
+            echo "$BADGING"
+            echo "$BADGING" | grep -Fq "package: name='dev.ytmrs.ytm_mobile' versionCode='$BUILD' versionName='$VERSION'"
+            echo "$apk signature verified."
           done
+
+          # The AAB is JAR-signed rather than APK-signed; verify it separately
+          # with the Java signing tools.
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          test -s "$AAB"
+          unzip -tq "$AAB" >/dev/null
+          JAR_OUT="$DIAG/aab.jarsigner.stdout.txt"
+          JAR_ERR="$DIAG/aab.jarsigner.stderr.txt"
+          JAR_STATUS=0
+          set +e
+          jarsigner -verify -verbose -certs "$AAB" >"$JAR_OUT" 2>"$JAR_ERR"
+          JAR_STATUS=$?
+          set -e
+          echo "=== $AAB ==="
+          echo "jarsigner -verify -verbose -certs exit status: $JAR_STATUS"
+          cat "$JAR_OUT"
+          cat "$JAR_ERR" >&2
+          if [ "$JAR_STATUS" -ne 0 ]; then
+            echo "AAB signature verification failed with exit status $JAR_STATUS." >&2
+            exit 1
+          fi
+          grep -Fq 'jar verified.' "$JAR_OUT"
+          if grep -Eq 'unsigned entry|jar is unsigned|not integrity-checked|jar verification failed' "$JAR_OUT" "$JAR_ERR"; then
+            echo "AAB contains unsigned or unverified entries." >&2
+            exit 1
+          fi
+          KEY_OUT="$DIAG/aab.keytool.stdout.txt"
+          KEY_ERR="$DIAG/aab.keytool.stderr.txt"
+          keytool -printcert -jarfile "$AAB" >"$KEY_OUT" 2>"$KEY_ERR"
+          mapfile -t AAB_DIGESTS < <(sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' "$KEY_OUT" \
+            | tr -d ':\r ' | tr 'A-F' 'a-f')
+          if [ "${#AAB_DIGESTS[@]}" -ne 1 ]; then
+            echo "Expected exactly one AAB signer certificate SHA-256 digest, found ${#AAB_DIGESTS[@]}." >&2
+            cat "$KEY_OUT" >&2
+            cat "$KEY_ERR" >&2
+            exit 1
+          fi
+          AAB_ACTUAL="${AAB_DIGESTS[0]}"
+          printf '%s\n' "$AAB_ACTUAL" | grep -Eq '^[0-9a-f]{64}$'
+          echo "AAB signer SHA-256: $AAB_ACTUAL"
+          if [ "$EXPECTED_SIGNER_REQUIRED" = "true" ]; then
+            if [ "$AAB_ACTUAL" != "$EXPECTED" ]; then
+              echo "AAB signer mismatch: expected $EXPECTED, got $AAB_ACTUAL." >&2
+              exit 1
+            fi
+            echo "AAB signer matches expected-signer.sha256."
+          else
+            echo "Non-release verification run: AAB signer is $AAB_ACTUAL (verification artifacts are never published)."
+          fi
+          echo "AAB signature verified."
+
+      - name: Upload signature diagnostics on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonelix-android-signature-diagnostics
+          path: signature-diagnostics/*
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Collect artifacts, SBOM and checksums
         run: |
@@ -378,16 +567,35 @@ jobs:
             --target-platform android-x64
           APK=build/app/outputs/flutter-apk/app-release.apk
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          AAPT=$(find "$SDK/build-tools" -name aapt2 | sort -V | tail -1)
-          test -n "$AAPT"
+          BT="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          AAPT="$BT/aapt2"
+          test -x "$AAPT"
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
           echo "$BADGING" | grep -Fq "package: name='dev.ytmrs.ytm_mobile' versionCode='$TEST_BUILD' versionName='$VERSION'"
-          APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort -V | tail -1)
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify "$APK"
-          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')
+          APKSIGNER="$BT/apksigner"
+          test -x "$APKSIGNER"
+          OUT=$(mktemp)
+          ERR=$(mktemp)
+          STATUS=0
+          set +e
+          "$APKSIGNER" verify --verbose --print-certs "$APK" >"$OUT" 2>"$ERR"
+          STATUS=$?
+          set -e
+          cat "$OUT"
+          cat "$ERR" >&2
+          test "$STATUS" -eq 0
+          grep -Fxq 'Verifies' "$OUT"
+          grep -Fxq 'Number of signers: 1' "$OUT"
+          grep -Eq '^Verified using (v2|v3|v3\.1|v3\.2) scheme .*: true$' "$OUT"
+          mapfile -t DIGESTS < <(sed -n \
+            -e 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
+            -e 's/^V[0-9.]* Signer: certificate SHA-256 digest:[[:space:]]*//p' \
+            "$OUT" | sed 's/[[:space:]]*$//' | tr 'A-F' 'a-f')
+          test "${#DIGESTS[@]}" -eq 1
+          ACTUAL="${DIGESTS[0]}"
           EXPECTED=$(tr -d '[:space:]' < android/expected-signer.sha256 | tr 'A-F' 'a-f')
+          echo "Update fixture signer SHA-256: $ACTUAL"
           test "$ACTUAL" = "$EXPECTED"
           mkdir -p ../../dist-update
           cp "$APK" ../../dist-update/Sonelix-Android-update-fixture.apk
@@ -585,15 +793,33 @@ jobs:
           EXPECTED=$(tr -d '[:space:]' < ../mobile/app/android/expected-signer.sha256 | tr 'A-F' 'a-f')
           printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$'
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort -V | tail -1)
-          test -n "$APKSIGNER"
+          BT="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          APKSIGNER="$BT/apksigner"
+          test -x "$APKSIGNER"
           APK=Sonelix-Android-universal.apk
-          "$APKSIGNER" verify "$APK"
-          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr 'A-F' 'a-f')
+          OUT=$(mktemp)
+          ERR=$(mktemp)
+          STATUS=0
+          set +e
+          "$APKSIGNER" verify --verbose --print-certs "$APK" >"$OUT" 2>"$ERR"
+          STATUS=$?
+          set -e
+          cat "$OUT"
+          cat "$ERR" >&2
+          test "$STATUS" -eq 0
+          grep -Fxq 'Verifies' "$OUT"
+          grep -Fxq 'Number of signers: 1' "$OUT"
+          grep -Eq '^Verified using (v2|v3|v3\.1|v3\.2) scheme .*: true$' "$OUT"
+          mapfile -t DIGESTS < <(sed -n \
+            -e 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
+            -e 's/^V[0-9.]* Signer: certificate SHA-256 digest:[[:space:]]*//p' \
+            "$OUT" | sed 's/[[:space:]]*$//' | tr 'A-F' 'a-f')
+          test "${#DIGESTS[@]}" -eq 1
+          ACTUAL="${DIGESTS[0]}"
           echo "Publish signer SHA-256: $ACTUAL"
           test "$ACTUAL" = "$EXPECTED"
-          AAPT=$(find "$SDK/build-tools" -name aapt2 | sort -V | tail -1)
-          test -n "$AAPT"
+          AAPT="$BT/aapt2"
+          test -x "$AAPT"
           BADGING=$("$AAPT" dump badging "$APK" | head -1)
           echo "$BADGING"
           echo "$BADGING" | grep -Fq "package: name='dev.ytmrs.ytm_mobile' versionCode='$BUILD' versionName='$VERSION'"

@@ -1,0 +1,193 @@
+name: Android APK signature diagnostic (no build)
+
+# Lightweight verification-only workflow. It downloads the UNVERIFIED release
+# artifacts uploaded by an Android CI run and tests them with the runner's
+# official Android SDK build-tools apksigner versions, without rebuilding
+# Flutter or Rust. Never publishes anything.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Android CI run ID containing the sonelix-android-unverified-apks artifact
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  ANDROID_BUILD_TOOLS_VERSION: '36.0.0'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download UNVERIFIED artifacts from Android CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          test -n "$RUN_ID"
+          rm -rf unverified
+          mkdir -p unverified
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" \
+            -n sonelix-android-unverified-apks -D unverified
+          ls -la unverified
+          grep -Fq "UNVERIFIED BUILD OUTPUTS - DO NOT INSTALL OR PUBLISH" \
+            unverified/README-UNVERIFIED.txt
+          cd unverified
+          sha256sum -c SHA256SUMS-UNVERIFIED.txt
+
+      - name: Test official apksigner versions and AAB signing
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -d "$SDK"
+          PINNED="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION/apksigner"
+          if [ ! -x "$PINNED" ]; then
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            test -x "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$SDK" --install \
+              "build-tools;$ANDROID_BUILD_TOOLS_VERSION" >/dev/null
+          fi
+          test -x "$PINNED"
+          AAPT="$SDK/build-tools/$ANDROID_BUILD_TOOLS_VERSION/aapt2"
+          test -x "$AAPT"
+          EXPECTED=$(tr -d '[:space:]' < mobile/app/android/expected-signer.sha256 | tr 'A-F' 'a-f')
+          printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$'
+          VERSION=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f1)
+          BUILD=$(sed -n 's/^version: //p' mobile/app/pubspec.yaml | cut -d+ -f2)
+          test -n "$VERSION"
+          test -n "$BUILD"
+
+          DIAG=signature-diagnostic-output
+          rm -rf "$DIAG"
+          mkdir -p "$DIAG"
+          {
+            echo "Android build-tools pinned for comparison: $ANDROID_BUILD_TOOLS_VERSION"
+            echo "Expected package: dev.ytmrs.ytm_mobile versionCode=$BUILD versionName=$VERSION"
+            echo "Expected signer SHA-256: $EXPECTED"
+            echo "Installed build-tools:"
+            ls -1 "$SDK/build-tools"
+            echo "Java version:"
+            java -version 2>&1
+          } > "$DIAG/environment.txt"
+          cat "$DIAG/environment.txt"
+
+          for apk in unverified/*-UNVERIFIED.apk; do
+            test -f "$apk"
+            python3 - "$apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              bad = archive.testzip()
+              if bad is not None:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              print(f"ZIP OK: {sys.argv[1]} ({len(archive.namelist())} entries)")
+          PY
+            BADGING=$("$AAPT" dump badging "$apk" | head -1)
+            echo "$BADGING"
+            echo "$BADGING" | grep -Fq "package: name='dev.ytmrs.ytm_mobile' versionCode='$BUILD' versionName='$VERSION'"
+            for version in 34.0.0 35.0.0 35.0.1 36.0.0 36.1.0 37.0.0; do
+              APKSIGNER="$SDK/build-tools/$version/apksigner"
+              if [ ! -x "$APKSIGNER" ]; then
+                echo "SKIP build-tools $version (not installed on runner)"
+                continue
+              fi
+              KEY="$(basename "$apk" .apk)-build-tools-$version"
+              OUT="$DIAG/$KEY.stdout.txt"
+              ERR="$DIAG/$KEY.stderr.txt"
+              STATUS=0
+              set +e
+              "$APKSIGNER" verify --verbose --print-certs "$apk" >"$OUT" 2>"$ERR"
+              STATUS=$?
+              set -e
+              echo "=== $(basename "$apk") with official build-tools $version apksigner ==="
+              echo "executable: $(command -v "$APKSIGNER")"
+              echo "apksigner version output:"
+              "$APKSIGNER" version 2>&1 || true
+              echo "verify exit status: $STATUS"
+              echo "--- stdout ---"
+              cat "$OUT"
+              echo "--- stderr ---"
+              cat "$ERR"
+              if [ "$STATUS" -ne 0 ]; then
+                echo "FAIL: apksigner $version exited $STATUS for $apk" >&2
+                exit 1
+              fi
+              grep -Fxq 'Verifies' "$OUT"
+              grep -Fxq 'Number of signers: 1' "$OUT"
+              if ! grep -Eq '^Verified using (v2|v3|v3\.1|v3\.2) scheme .*: true$' "$OUT"; then
+                echo "FAIL: no modern APK signature scheme verified with $version" >&2
+                exit 1
+              fi
+              LEGACY=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$OUT" \
+                | head -n 1 | sed 's/[[:space:]]*$//' | tr 'A-F' 'a-f')
+              mapfile -t DIGESTS < <(sed -n \
+                -e 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
+                -e 's/^V[0-9.]* Signer: certificate SHA-256 digest:[[:space:]]*//p' \
+                "$OUT" | sed 's/[[:space:]]*$//' | tr 'A-F' 'a-f')
+              echo "legacy_parser_digest=[$LEGACY]"
+              echo "robust_parser_digest_count=${#DIGESTS[@]} robust_parser_digest=[${DIGESTS[0]:-}]"
+              if [ "${#DIGESTS[@]}" -ne 1 ]; then
+                echo "FAIL: expected one signer digest with $version" >&2
+                exit 1
+              fi
+              if [ "${DIGESTS[0]}" != "$EXPECTED" ]; then
+                echo "FAIL: signer mismatch with $version: ${DIGESTS[0]} != $EXPECTED" >&2
+                exit 1
+              fi
+              echo "PASS: $apk verified by build-tools $version with expected signer."
+            done
+          done
+
+          AAB=$(find unverified -maxdepth 1 -name '*-UNVERIFIED.aab' | head -n 1)
+          test -n "$AAB"
+          JAR_OUT="$DIAG/aab.jarsigner.stdout.txt"
+          JAR_ERR="$DIAG/aab.jarsigner.stderr.txt"
+          STATUS=0
+          set +e
+          jarsigner -verify -verbose -certs "$AAB" >"$JAR_OUT" 2>"$JAR_ERR"
+          STATUS=$?
+          set -e
+          echo "=== AAB JAR signature: $AAB ==="
+          echo "jarsigner verify exit status: $STATUS"
+          cat "$JAR_OUT"
+          cat "$JAR_ERR" >&2
+          test "$STATUS" -eq 0
+          grep -Fq 'jar verified.' "$JAR_OUT"
+          if grep -Eq 'unsigned entry|jar is unsigned|not integrity-checked|jar verification failed' "$JAR_OUT" "$JAR_ERR"; then
+            echo "FAIL: AAB contains unsigned or unverified entries." >&2
+            exit 1
+          fi
+          KEY_OUT="$DIAG/aab.keytool.stdout.txt"
+          KEY_ERR="$DIAG/aab.keytool.stderr.txt"
+          keytool -printcert -jarfile "$AAB" >"$KEY_OUT" 2>"$KEY_ERR"
+          cat "$KEY_OUT"
+          cat "$KEY_ERR" >&2
+          mapfile -t AAB_DIGESTS < <(sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' "$KEY_OUT" \
+            | tr -d ':\r ' | tr 'A-F' 'a-f')
+          test "${#AAB_DIGESTS[@]}" -eq 1
+          echo "AAB signer SHA-256: ${AAB_DIGESTS[0]}"
+          test "${AAB_DIGESTS[0]}" = "$EXPECTED"
+          echo "PASS: all installed official apksigner versions verified every APK and the AAB signer matches."
+
+      - name: Upload diagnostic output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonelix-apk-verify-diagnostics
+          path: signature-diagnostic-output/*
+          if-no-files-found: warn
+          retention-days: 7

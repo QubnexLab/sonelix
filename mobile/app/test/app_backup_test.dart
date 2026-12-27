@@ -97,7 +97,8 @@ void main() {
     expect(backup.playlists.single['name'], 'Road trip');
     expect(backup.playlists.single['tracks'], hasLength(2));
     expect(backup.favorites.single['id'], 'track-1');
-    expect(backup.history.map((entry) => entry['id']), ['track-1', 'track-2']);
+    // The store keeps the newest play first.
+    expect(backup.history.map((entry) => entry['id']), ['track-2', 'track-1']);
     expect(backup.stats['totalPlays'], 2);
     expect(backup.stats['totalDurationMs'], 90000);
     expect(backup.settings['theme_name'], 'Rose Aurora');

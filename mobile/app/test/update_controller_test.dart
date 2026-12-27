@@ -89,11 +89,19 @@ class FakePlatform implements UpdatePlatform {
 
   @override
   Future<InstallResult> installApk(String path) async {
+    // Count only the hand-off that actually reaches Android's installer.
+    if (installNeedsPermission || !installOpened) {
+      return InstallResult(
+        opened: installOpened,
+        needsPermission: installNeedsPermission,
+        error: null,
+      );
+    }
     installCalls++;
     installedPath = path;
     return InstallResult(
-      opened: installOpened,
-      needsPermission: installNeedsPermission,
+      opened: true,
+      needsPermission: false,
       error: null,
     );
   }

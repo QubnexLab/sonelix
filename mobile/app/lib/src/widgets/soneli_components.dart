@@ -79,7 +79,6 @@ class SoneliArtwork extends StatelessWidget {
               return CachedNetworkImage(
                 imageUrl: url!,
                 fit: fit,
-                cacheWidth: targetWidth,
                 memCacheWidth: targetWidth,
                 placeholder: (_, _) => fallback,
                 errorWidget: (_, _, _) => fallback,

@@ -330,7 +330,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen>
                 child: CachedNetworkImage(
                   imageUrl: artUri.toString(),
                   fit: BoxFit.cover,
-                  cacheWidth: 480,
                   memCacheWidth: 480,
                   placeholder: (_, _) => ColoredBox(color: scheme.surfaceContainerHighest),
                   errorWidget: (_, _, _) => ColoredBox(color: scheme.surfaceContainerHighest),

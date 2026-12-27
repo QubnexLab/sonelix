@@ -59,7 +59,6 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Widg
             if (!c.isIOS)
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.rocket_launch_outlined),
                 title: Text(tr(context, 'mobile-update-channel')),
                 subtitle: Text(
                   c.includePrerelease

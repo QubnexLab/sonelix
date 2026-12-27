@@ -102,7 +102,7 @@ class MiniPlayer extends StatelessWidget {
                       Expanded(
                         child: Semantics(
                           button: true,
-                          excludeFromSemantics: true,
+                          container: true,
                           label: mediaItem?.title == null
                               ? tr(context, 'mobile-mini-player-open')
                               : '${tr(context, 'mobile-mini-player-open')}: ${mediaItem!.title}',

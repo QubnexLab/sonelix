@@ -269,20 +269,27 @@ def bottom_nav(index: int, label: str, width: int, height: int) -> None:
 
 
 def open_settings(width: int, height: int) -> None:
-    # Library reliably exposes a Settings action; Explore does not.
-    bottom_nav(2, "Library", width, height)
-    time.sleep(0.8)
-    if tap("Settings", by="desc", contains=True, timeout=6):
-        time.sleep(1.8)
-    else:
-        tap_point(width - 70, 110)
-        time.sleep(1.8)
-    try:
-        xml_text = dump_hierarchy()
-    except RuntimeError as error:
-        raise RuntimeError(f"settings did not open: {error}") from error
-    if "Backup and restore" not in xml_text and "Appearance" not in xml_text and "General" not in xml_text:
-        raise RuntimeError("settings sheet did not open")
+    last_error = "settings sheet did not open"
+    for attempt in range(2):
+        # Library reliably exposes a Settings action; Explore does not.
+        bottom_nav(2, "Library", width, height)
+        time.sleep(0.8)
+        if tap("Settings", by="desc", contains=True, timeout=6):
+            time.sleep(1.8)
+        else:
+            tap_point(width - 70, 110)
+            time.sleep(1.8)
+        try:
+            xml_text = dump_hierarchy()
+        except RuntimeError as error:
+            last_error = f"settings did not open: {error}"
+            close_overlay()
+            continue
+        if "Backup and restore" in xml_text or "Appearance" in xml_text or "General" in xml_text:
+            return
+        last_error = "settings sheet did not open"
+        close_overlay()
+    raise RuntimeError(last_error)
 
 
 def close_overlay() -> None:
@@ -312,6 +319,7 @@ def capture_theme_variants(width: int, height: int) -> None:
     if tap("AMOLED black (dark mode)", by="desc", contains=True, timeout=5):
         capture("theme-amoled")
         captured = True
+    scroll_settings(width, height, up=False, times=1)
     if tap("Accent color #6A5AE0", by="desc", contains=True, timeout=5):
         capture("theme-accent")
         captured = True
@@ -376,15 +384,48 @@ def capture_playback_attempt(width: int, height: int) -> None:
             break
     if play_point is None:
         raise RuntimeError("mini player did not appear after tapping a result")
-    # Tap the mini player body above its Play/Pause button to open Now Playing.
-    tap_point(width // 3, max(160, play_point[1] - 52))
-    time.sleep(3)
+    # Open Now Playing with the mini player's upward-drag gesture; a plain tap
+    # on its artwork can be ambiguous in the accessibility hierarchy.
+    mini_body = None
+    try:
+        for attrs, bounds in parse_nodes(dump_hierarchy()):
+            desc = attrs.get("content-desc", "")
+            x1, y1, x2, y2 = bounds
+            if attrs.get("clickable") == "true" and "\n" in desc and y1 >= 1860 and y2 <= 2145:
+                mini_body = ((x1 + x2) // 2, (y1 + y2) // 2)
+                break
+    except RuntimeError:
+        mini_body = None
+    if mini_body is not None:
+        swipe(mini_body[0], mini_body[1], mini_body[0], mini_body[1] - 360, 140)
+    else:
+        tap_point(width // 3, max(160, play_point[1] - 52))
+    time.sleep(4)
     capture("now-playing")
+    try:
+        player_xml = dump_hierarchy()
+    except RuntimeError:
+        player_xml = ""
+    if "Player layout" not in player_xml and "Queue" not in player_xml:
+        # Retry with a direct tap on the mini player body.
+        if mini_body is not None:
+            tap_point(*mini_body)
+            time.sleep(4)
+            capture("now-playing")
+            try:
+                player_xml = dump_hierarchy()
+            except RuntimeError:
+                player_xml = ""
+        if "Player layout" not in player_xml and "Queue" not in player_xml:
+            raise RuntimeError("Now Playing did not open from the mini player")
 
     if tap("Lyrics", by="desc", contains=True, timeout=6):
+        time.sleep(1.5)
         capture("lyrics")
-        close_overlay()
+        # Toggle the expanded lyrics body back off without leaving the screen.
+        tap("Lyrics", by="desc", contains=True, timeout=3)
     if tap("Queue", by="desc", contains=True, timeout=6):
+        time.sleep(1.5)
         capture("queue")
         close_overlay()
 
@@ -413,12 +454,14 @@ def main() -> int:
     step("settings-sheet", lambda: (open_settings(width, height), capture("settings-sheet"), close_overlay()))
     step("backup-restore", lambda: (
         open_settings(width, height),
+        scroll_settings(width, height, up=False, times=2),
         tap("Backup and restore", by="desc", contains=True, timeout=6),
         capture("backup-restore"),
         close_overlay(),
     ))
     step("connected-accounts-google", lambda: (
         open_settings(width, height),
+        scroll_settings(width, height, up=False, times=2),
         tap("Connected accounts", by="desc", contains=True, timeout=6),
         capture("connected-accounts-google"),
         close_overlay(),
@@ -428,7 +471,7 @@ def main() -> int:
     step("playback-now-playing-lyrics-queue", lambda: capture_playback_attempt(width, height))
     step("updater", lambda: (
         open_settings(width, height),
-        scroll_settings(width, height, up=False, times=3),
+        scroll_settings(width, height, up=False, times=4),
         capture("settings-updater"),
         tap("Check for updates", by="desc", contains=True, timeout=6),
         time.sleep(7),
